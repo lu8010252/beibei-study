@@ -35,15 +35,15 @@ docker images | grep beibei-study
 
 > 下错架构启动容器会报 `exec format error`，重新 `docker load` 另一个包即可。两个包**不要同时导入**（后导入的会覆盖前一个的 tag）。
 
-这一步**不从 docker.io / ghcr.io 拉任何镜像**，国内网络或离线服务器也能用。备用方式：
+用镜像包这条路**不从 docker.io / ghcr.io 拉任何镜像**，国内网络或离线服务器也能用。其他方式：
 
 - **Actions 现出一次**：Actions →「构建 Docker 镜像」→ Run workflow，产物在 Artifacts 里两个 tar 包；
-- **GHCR**：CI 也会推 `ghcr.io/lu8010252/beibei-study:latest` 的**多架构 manifest**（`docker pull` 自动选架构），但 GitHub 包**首次默认 private**，需在仓库 Packages 页面把可见性改成 Public（一次性）才能匿名拉取；
+- **GHCR（联网服务器最省事）**：CI 也推 `ghcr.io/lu8010252/beibei-study:latest` 的多架构清单。2026-12-07 实测该包**已可匿名拉取**（无需 `docker login`），含 `linux/amd64` 与 `linux/arm64`，`docker pull` 自动按服务器架构选择，既不用手动选包也不用 `docker load`。服务器面板「创建编排」必须把 `image` 写成这个完整地址，见下方第 3 小节；
 - **想自己编译**：`docker compose -f docker-compose.build.yml up -d --build`（需要能拉 `python:3.13-alpine`；ARM 服务器已有现成镜像包，不必本地构建）。
 
 ### 2. 启动容器
 
-把仓库里的 `docker-compose.yml` 放到服务器一个空目录，然后：
+把仓库里的 `docker-compose.yml` 放到服务器一个空目录（**若用服务器面板「创建编排」，先看下方第 3 小节**），然后：
 
 ```bash
 BB_PAIR_CODE="123456" docker compose up -d
@@ -79,6 +79,63 @@ docker run -d --name beibei-study --restart unless-stopped \
 > 纯 HTTP 局域网下站点完全可用，只是没有离线缓存；PWA「添加到主屏幕」需要 HTTPS，可启用 `docker compose --profile https up -d`（Caddy 反代，配置见 `tools/Caddyfile.example`）。
 
 不跑服务时（例如直接开 `index.html` 或放 GitHub Pages），站点自动退回**本机 localStorage** 存储，换设备需要用家长中心的「导出 / 导入 JSON 备份」。
+
+### 3. 服务器面板「创建编排」报 `pull access denied` 怎么办
+
+适用：1Panel、宝塔、Portainer、飞牛 / 绿联 NAS、CasaOS 等在网页里粘贴 compose 内容的面板。
+
+**典型报错**
+
+```
+创建编排 失败: 拉取镜像超时，请调整镜像加速配置:
+Error response from daemon: pull access denied for beibei-study,
+repository does not exist or may require 'docker login'
+```
+
+**这既不是网络问题，也和 GitHub、服务器所在地、镜像加速无关**——面板把 Docker 的返回包装成「拉取超时 / 调整加速」是误报。真正原因：仓库自带的 `docker-compose.yml` 写的是 `image: beibei-study:latest`，这是 `docker load` 之后**只存在于本机**的镜像名，没有仓库地址；面板创建编排时会先执行 `docker pull`，Docker 便去 **Docker Hub** 找 `library/beibei-study`，那个仓库根本不存在，于是返回 `pull access denied / repository does not exist`。韩国服务器连 GitHub 再快也帮不上，因为这一步压根没访问 GitHub。
+
+三种修法，任选其一：
+
+**A. 联网服务器（推荐，最省事）：让面板从 GHCR 拉**
+
+把编排里那一行改成完整地址（已实测可匿名拉取、双架构自动选择）：
+
+```yaml
+image: ghcr.io/lu8010252/beibei-study:latest
+```
+
+或者直接把 [`docker-compose.panel.yml`](docker-compose.panel.yml) 整段粘进面板：它已去掉 `${...}` 变量插值（部分面板解析不了），只保留最小配置。命令行等价：
+
+```bash
+docker pull ghcr.io/lu8010252/beibei-study:latest
+docker compose -f docker-compose.panel.yml up -d
+```
+
+**B. 离线 / 国内网络：先导入本地镜像包**
+
+按第 1 步下载对应架构的 tar 包，在服务器上 `docker load -i <包>`，用 `docker images | grep beibei-study` 确认本机已有 `beibei-study:latest`，再创建编排。注意要在**面板使用的同一个 Docker 守护进程**上导入；不少面板的「镜像 → 导入」支持直接上传 tar 包，用它最稳（也避免面板跑在 rootless Docker 里看不到镜像）。
+
+**C. 已导入，面板仍然强制 pull**
+
+部分面板创建堆栈时无条件 pull。此时改用 SSH 命令行即可（本地已有镜像时 Compose 不会联网）：
+
+```bash
+BB_PAIR_CODE="123456" docker compose up -d
+# 或干脆不用 compose：
+docker run -d --name beibei-study --restart unless-stopped \
+  -p 8787:8787 -v "$PWD/data:/app/data" \
+  -e BB_PAIR_CODE="123456" beibei-study:latest
+```
+
+若面板用的是 Compose v2，也可给服务加一行 `pull_policy: never` 禁止拉取；若提示「不支持该字段」说明是 Compose v1，改用上面两种命令行方式。
+
+**创建后验证**
+
+```bash
+curl -fsS http://127.0.0.1:8787/api/health
+```
+
+返回健康信息即成功。面板里填环境变量时，`BB_PAIR_CODE` 的**值**直接写 `123456`，不要带引号字符；网页 / 投影 APK 的输入框同理（服务端是纯字符串相等比较）。
 
 ---
 
@@ -170,7 +227,7 @@ beibei-learning-center/
 ├── tools/make_icons.py       PWA PNG 图标生成（Docker 构建时）
 ├── tools/make_android_assets.py  TV banner / launcher 图标生成
 ├── tools/check_image_tar.py    镜像包架构校验（CI 内运行，纯标准库）
-├── Dockerfile / docker-compose.yml / tools/Caddyfile.example
+├── Dockerfile / docker-compose.yml / docker-compose.panel.yml / tools/Caddyfile.example
 ├── android/                  投影 WebView 壳工程（见 android/README.md）
 ├── .github/workflows/android-apk.yml    APK 自动出包
 └── .github/workflows/docker-image.yml   amd64 + arm64 镜像自动出包
@@ -194,4 +251,5 @@ beibei-learning-center/
 - Android / Docker：CI 实测（2026-12-07）「构建投影 APK」与「构建 Docker 镜像」两条工作流**均 success**。
   - APK 发布在 Release `v1.0.0`（debug / release 各一个，已核对含 `classes.dex`、`AndroidManifest.xml`、配置页与 v2 签名）。
   - 镜像在 commit `4aa460a` 的 CI 中经 **QEMU + buildx** 分别构建 `linux/amd64` 与 `linux/arm64`，各做 `/api/health` 冒烟自检，并用 `tools/check_image_tar.py` 解析两个完整包内的 `manifest.json` / config，确证架构、`RepoTags=beibei-study:latest`、镜像层与启动命令，全部通过。两个包同时发布在 `v1.0.0` 与 `image-latest`（amd64 16.5 MB / arm64 49.9 MB），旧的单架构包名已清理。
+  - 2026-12-07 另对 `ghcr.io/lu8010252/beibei-study:latest` 做匿名 Registry v2 探测：401 → 匿名 token → manifest 200（OCI index，含 `amd64` / `arm64` 两个平台），amd64 子清单与首个 layer blob 均 200，确证可匿名 `docker pull`、无需 `docker login`。
   - 本机无 Android SDK / Docker，且本地代理对大于 10 MB 的 Release 资产限速，故本地只做静态交叉引用、JS/HTML 语法与 Release 资产清单校验；镜像架构以 CI 内对完整包的校验为准。

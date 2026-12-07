@@ -1,0 +1,32 @@
+# 服务器面板「创建编排 / 添加堆栈」专用（联网服务器，最省事）
+#
+# 适用：1Panel、宝塔、Portainer、飞牛 / 绿联 NAS、CasaOS 等面板里粘贴编排内容，
+#       或任何能联网的服务器上直接 docker compose -f docker-compose.panel.yml up -d。
+#
+# 与 docker-compose.yml 的唯一区别：镜像写成 GHCR 完整地址。
+# 仓库自带的 docker-compose.yml 用的是 image: beibei-study:latest —— 那是
+# 「docker load 导入后仅存在于本机」的镜像名，面板创建编排时会先 docker pull，
+# 于是跑去 Docker Hub 找 library/beibei-study，必然报：
+#   pull access denied for beibei-study, repository does not exist or may require 'docker login'
+# 这与网络、GitHub、镜像加速均无关，详见 README「服务器面板创建编排报错」小节。
+#
+# ghcr.io/lu8010252/beibei-study:latest 是 amd64 + arm64 多架构清单，
+# Docker 会按服务器架构自动选择；2026-12-07 实测可匿名拉取，无需 docker login。
+#
+# 使用前按需改两处：
+#   1) BB_PAIR_CODE 的值改成自己的家庭配对码（纯数字，值里不要带引号字符）；
+#      不想设配对码就把 environment 整段删掉。
+#   2) 8787 端口被占用时，改 "8787:8787" 的左边那个数字。
+#
+# 访问：http://<服务器IP>:8787/
+services:
+  beibei:
+    image: ghcr.io/lu8010252/beibei-study:latest
+    container_name: beibei-study
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      BB_PAIR_CODE: "123456"
+    volumes:
+      - ./data:/app/data
