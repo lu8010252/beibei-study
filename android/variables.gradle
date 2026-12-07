@@ -1,0 +1,8 @@
+ext {
+    // 安卓 8.0 = API 26，minSdk 24 覆盖它且保证 WebView 相关 API 可用
+    appMinSdkVersion = 24
+    appCompileSdkVersion = 35
+    appTargetSdkVersion = 35
+    appVersionCode = 1
+    appVersionName = '1.0.0'
+}

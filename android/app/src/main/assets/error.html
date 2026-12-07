@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>贝贝学习中心 · 连接失败</title>
+<style>
+/* 老 WebView 兼容：不用 gap / grid-gap / :focus-visible / inset */
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;height:100%}
+body{background:#f5f2e9;color:#2c2b35;font-family:"Microsoft YaHei","Noto Sans SC",sans-serif;
+  padding:44px 52px;font-size:21px;line-height:1.7}
+.wrap{max-width:1000px;margin:0 auto}
+h1{font-size:40px;margin:0 0 10px;color:#c8603a}
+.sub{color:#656370;font-size:20px;margin:0 0 26px}
+.card{background:#fff;border:2px solid #e6dfd0;border-radius:22px;padding:24px 28px;margin-bottom:20px}
+.k{font-weight:700;color:#206b62;display:inline-block;min-width:150px}
+pre{white-space:pre-wrap;word-break:break-all;background:#fbf8f1;border-radius:12px;
+  padding:14px 16px;font-size:17px;color:#656370;margin:8px 0 0}
+.btn{display:inline-block;min-height:64px;padding:15px 30px;margin:10px 14px 0 0;
+  border:2px solid #d8cfbc;border-radius:16px;background:#fff;color:#2c2b35;
+  font-size:24px;font-weight:700;cursor:pointer}
+.btn:focus{outline:6px solid #ef8350;outline-offset:4px;box-shadow:0 0 0 12px rgba(239,131,80,.22)}
+.btn.pri{background:#2f8f83;border-color:#206b62;color:#fff}
+.hint{color:#656370;font-size:18px;margin-top:20px;line-height:2}
+.kbd{display:inline-block;background:#e6dfd0;border-radius:6px;padding:1px 9px;font-weight:700}
+ul{margin:10px 0 0;padding-left:26px}
+li{margin:6px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>没能连上学习服务器</h1>
+  <p class="sub">投影和学习网站需要在同一个网络里，并访问同一台运行 Docker 服务的设备。</p>
+
+  <div class="card">
+    <div><span class="k">访问地址</span><span id="url">-</span></div>
+    <div style="margin-top:8px"><span class="k">错误信息</span><span id="err">-</span></div>
+    <pre id="ua">WebView：-</pre>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:700;margin-bottom:8px">按这个顺序检查</div>
+    <ul>
+      <li>服务器上的容器是否已启动（<b>docker compose up -d</b>）。</li>
+      <li>投影和服务器是否连的是同一个 Wi-Fi / 网段。</li>
+      <li>地址里的 IP 和端口是否正确，默认端口为 <b>8787</b>。</li>
+      <li>手机或电脑浏览器打开同一个地址，确认网页能正常显示。</li>
+      <li>如果设置了配对码，打开网页后按提示输入一次即可。</li>
+    </ul>
+  </div>
+
+  <div>
+    <button class="btn pri" data-nav id="retry">重新连接</button>
+    <button class="btn" data-nav id="setup">修改访问地址</button>
+    <div class="hint">
+      <span class="kbd">↑ ↓ ← →</span> 选择　<span class="kbd">确定</span> 确认　<span class="kbd">返回</span> 退出<br>
+      按遥控器的<b>菜单键</b>或<b>长按返回键</b>也可以随时回到地址设置页。
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  function N() { return window.BeibeiNative; }
+  var items = Array.prototype.slice.call(document.querySelectorAll('[data-nav]'));
+  var idx = 0;
+
+  function focus(i) {
+    idx = (i + items.length) % items.length;
+    items[idx].focus();
+  }
+  function rect(e) {
+    var r = e.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+  function move(dir) {
+    var cur = items[idx];
+    if (!cur || document.activeElement !== cur) { focus(idx); return true; }
+    var from = rect(cur), best = -1, score = Infinity;
+    items.forEach(function (e, i) {
+      if (i === idx) return;
+      var c = rect(e), dx = c.x - from.x, dy = c.y - from.y;
+      var along, cross;
+      if (dir === 'left') { along = -dx; cross = Math.abs(dy); }
+      else if (dir === 'right') { along = dx; cross = Math.abs(dy); }
+      else if (dir === 'up') { along = -dy; cross = Math.abs(dx); }
+      else { along = dy; cross = Math.abs(dx); }
+      if (along <= 6) return;
+      var s = along + cross * 1.8;
+      if (s < score) { score = s; best = i; }
+    });
+    if (best >= 0) { focus(best); return true; }
+    return false;
+  }
+
+  function activate() {
+    // 与 setup.html 保持一致：优先点当前焦点元素，避免鼠标 / 触屏点过之后
+    // 再按确定键时仍去点 items[idx]（两者可能不一致）。
+    var a = document.activeElement;
+    if (a && a.click && items.indexOf(a) >= 0) { a.click(); return true; }
+    items[idx].click();
+    return true;
+  }
+
+  window.__bbKey = function (key) {
+    var D = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+    if (D[key]) return move(D[key]);
+    if (key === 'Enter') return activate();
+    return false;
+  };
+  window.__bbBack = function () { return false; };
+
+  document.getElementById('retry').onclick = function () {
+    if (N() && N().retry) N().retry();
+  };
+  document.getElementById('setup').onclick = function () {
+    if (N() && N().openSettings) N().openSettings();
+  };
+
+  window.__bbErrorInit = function (url, err, ua) {
+    document.getElementById('url').textContent = url || '-';
+    document.getElementById('err').textContent = err || '-';
+    document.getElementById('ua').textContent = 'WebView：' + (ua || '未知');
+    setTimeout(function () { focus(0); }, 60);
+  };
+
+  document.addEventListener('keydown', function (e) {
+    var k = e.key;
+    if (!k || k === 'Unidentified') {
+      var KC = { 19: 'ArrowUp', 20: 'ArrowDown', 21: 'ArrowLeft', 22: 'ArrowRight', 23: 'Enter', 66: 'Enter', 13: 'Enter' };
+      k = KC[e.keyCode] || '';
+    }
+    var D = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+    if (D[k]) { if (move(D[k])) e.preventDefault(); }
+    else if (k === 'Enter') { e.preventDefault(); activate(); }
+  }, true);
+})();
+</script>
+</body>
+</html>

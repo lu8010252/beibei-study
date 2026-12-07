@@ -3,6 +3,7 @@
 /Caddyfile
 __pycache__/
 *.pyc
+*.tmp
 /_smoke/
 /.workbuddy/
 /_preview.html

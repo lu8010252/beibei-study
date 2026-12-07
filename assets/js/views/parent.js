@@ -490,13 +490,13 @@
       '<div class="card"><div class="eyebrow">投影怎么用（安卓 8.0）</div>' +
         '<div class="notice info" style="line-height:2">' +
           '① 服务器上跑好 Docker，投影和电脑连到能访问服务器的网络。<br>' +
-          '② 投影装浏览器：安卓 8.0 能装的最高是 <strong>Chrome 138</strong>（Chrome 139 起要求 Android 10）。投影自带浏览器若太旧，建议侧载兼容版 Chrome。<br>' +
-          '③ 在 Chrome 里打开同一个地址（例如 <code>http://192.168.1.10:8787/</code>），首次输入一次并「添加到主屏幕」，以后一键打开。<br>' +
-          '④ 点顶栏 <strong>TV</strong> 开启电视模式：遥控器方向键移动焦点、确定键进入、返回键回上一页；触屏 / 鼠标也一直可用。<br>' +
-          '⑤ 若服务器开了配对码，会弹出输入框，用遥控器输入一次即可，之后自动同步。<br>' +
-          '⑥ 拼音朗读依赖系统中文语音：装「Google 文字转语音」并下载中文语音包；没有时只是不出声，其它功能不受影响。' +
+          '② <strong>推荐安装本站的投影 APK</strong>：仓库 <code>android/</code> 是纯原生 WebView 壳，在 GitHub Actions「构建投影 APK」出包后装到投影。出包时可预置服务器地址，首次打开直接进学习页，不用遥控器艰难打字。<br>' +
+          '③ 首次打开填一次地址（例如 <code>http://192.168.1.10:8787/</code>）；之后遥控器方向键移动焦点、确定键进入、返回键回上一页。菜单键 / 长按返回键可回到地址设置页。<br>' +
+          '④ APK 由原生层接管遥控按键并调用系统中文 TTS，解决老 WebView 确定键不触发点击、拼音点读不出声的问题；连不上会自动显示诊断页。<br>' +
+          '⑤ 若服务器开了配对码，会弹出输入框，输入一次即可，之后自动同步。<br>' +
+          '⑥ <strong>也可以不装 APK</strong>：投影装浏览器（安卓 8.0 最高 Chrome 138，139 起要求 Android 10），打开同一地址后点顶栏 <strong>TV</strong> 开启电视模式；触屏 / 鼠标也一直可用。这种方式下拼音朗读依赖系统中文语音包，建议装「Google 文字转语音」并下载中文语音包。' +
         '</div>' +
-        '<div class="tiny muted" style="margin-top:10px">「添加到主屏幕 / 离线缓存」需要 HTTPS：可在 compose 里启用 --profile https（Caddy 反代）。纯 HTTP 局域网下站点照常使用，只是没有离线缓存。若页面是 HTTPS，服务器也必须 HTTPS，否则浏览器会拦截跨域请求。</div>' +
+        '<div class="tiny muted" style="margin-top:10px">APK 里不含题库与故事，运行时从你的服务器加载网页，更新内容不用重装 App。「添加到主屏幕 / 离线缓存」需要 HTTPS：可在 compose 里启用 --profile https（Caddy 反代）。纯 HTTP 局域网下站点照常使用，只是没有离线缓存。若页面是 HTTPS，服务器也必须 HTTPS，否则浏览器会拦截跨域请求。</div>' +
       '</div>' +
       '</div>';
   }
@@ -565,7 +565,7 @@
       '</div></div>' +
       '<div class="card" style="margin-top:16px"><div class="eyebrow">操作方式 · 三端</div>' +
         '<div class="notice" style="line-height:2;margin-top:10px">' +
-          '· 投影 / 电视（安卓 8.0）：装 Chrome（最高 138 版，139 起要求 Android 10），打开与电脑相同的服务器地址，点顶栏 <strong>TV</strong>；遥控器方向键移动焦点、确定键进入、返回键回上一页。首次可「添加到主屏幕」。<br>' +
+          '· 投影 / 电视（安卓 8.0）：推荐安装仓库 <code>android/</code> 出的投影 APK（原生接管遥控按键 + 原生中文 TTS + 全屏），在 GitHub Actions「构建投影 APK」出包，可预置服务器地址；也可装 Chrome（最高 138 版，139 起要求 Android 10）打开同一地址并点顶栏 <strong>TV</strong>。遥控器方向键移动焦点、确定键进入、返回键回上一页。<br>' +
           '· 手机 / 平板：触屏点按；底部导航固定。<br>' +
           '· 电脑：鼠标点击，也支持键盘方向键 + 回车。<br>' +
           '· 遥控器只给 keyCode（DPAD 19–23 / BACK 4）时也能识别，不依赖浏览器给出标准键名。' +
@@ -580,7 +580,7 @@
       '<div class="card" style="margin-top:16px"><div class="eyebrow">几个实现上的取舍（可讨论调整）</div>' +
         '<div class="notice warn" style="line-height:2;margin-top:10px">· 无第三方后端依赖；进度文件在你服务器挂载卷里，离线时本机照常可用。<br>' +
         '· 拼音词典内置 2 万余常用汉字（含声调），离线可用；多音字以「常见词表 + 家长词语级校正」兜底。<br>' +
-        '· 朗读依赖浏览器内置普通话语音，安卓 8.0 建议装「Google 文字转语音」中文语音包；不自带音频文件。<br>' +
+        '· 朗读优先用浏览器内置普通话语音；投影 APK 内改用系统原生中文 TTS（<code>BeibeiNative.speak</code>），解决老 WebView 语音包缺失导致不出声；不自带音频文件。<br>' +
         '· 每 5 个本站新学字升 1 级；每日完成 5 星 + 每新字 1 星，首次读完篇章 3 星，周末复习 10 星。<br>' +
         '· 站点不解码视频文件，需先自行提取字幕 / 识别文本再粘贴校对。<br>' +
         '· 「添加到主屏幕 / 离线缓存」需 HTTPS（compose 的 --profile https 用 Caddy 反代）；纯 HTTP 局域网仍可正常使用。</div></div>';

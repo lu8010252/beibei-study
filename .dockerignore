@@ -7,6 +7,12 @@
 /Caddyfile
 **/__pycache__
 **/*.pyc
+*.tmp
+# Android 壳工程与 CI 配置不属于容器内容，尤其不要把固定调试密钥打进镜像
+/android
+/.github
+/README.md
+/android/README.md
 /_preview.html
 /_diag.html
 /_shot.html

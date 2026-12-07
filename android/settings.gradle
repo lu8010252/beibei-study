@@ -1,0 +1,12 @@
+// 贝贝学习中心 · 投影 / 电视 WebView 壳
+// 纯 Android Framework，零第三方依赖；settings 只做仓库声明与模块包含。
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+rootProject.name = '贝贝学习中心'
+include ':app'

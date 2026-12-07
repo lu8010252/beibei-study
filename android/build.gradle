@@ -1,0 +1,19 @@
+// 顶层构建文件：只声明 Android Gradle Plugin 版本，不引入任何业务依赖。
+// 版本组合（Gradle 8.14.3 + AGP 8.13.0 + JDK 21 + compileSdk 35）与参考工程
+// lu8010252/baby-study 的已验证出包环境保持一致。
+plugins {
+    id 'com.android.application' version '8.13.0' apply false
+}
+
+apply from: 'variables.gradle'
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+tasks.register('clean', Delete) {
+    delete rootProject.layout.buildDirectory
+}

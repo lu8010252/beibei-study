@@ -1,5 +1,7 @@
 /* 电视遥控 / 键盘方向键导航。
-   遥控器的方向键、确定键、返回键在浏览器中通常表现为键盘事件。 */
+   投影 APK 与浏览器中的遥控器按键都会归一到这里。
+   参考 lu8010252/baby-study：旧 WebView 的确认键不触发 click，
+   必须主动调用 document.activeElement.click()，不能依赖浏览器默认行为。 */
 (function () {
   var BB = (window.BB = window.BB || {});
   var U = BB.utils;
@@ -25,7 +27,6 @@
     var cur = document.activeElement;
     var from = (cur && list.indexOf(cur) >= 0) ? center(cur) : null;
     if (!from) {
-      // 没有焦点时，取第一个可聚焦元素
       if (list.length) { list[0].focus(); return true; }
       return false;
     }
@@ -39,7 +40,6 @@
       else if (dir === 'up') { along = -dy; cross = Math.abs(dx); }
       else { along = dy; cross = Math.abs(dx); }
       if (along <= 6) return;
-      // 主方向距离 + 偏离惩罚，避免跳到斜对角
       var score = along + cross * 1.8;
       if (score < bestScore) { bestScore = score; best = e; }
     });
@@ -67,41 +67,69 @@
     return KC[e.keyCode || e.which] || '';
   }
 
-  document.addEventListener('keydown', function (e) {
-    var k = keyOf(e);
-    var tag = (e.target && e.target.tagName || '').toLowerCase();
-    var typing = tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable);
+  /* 统一按键入口：DOM 键盘事件与 APK 原生转发都走这里。
+     返回 true 表示已处理（Java 层据此决定是否消费）。 */
+  function handle(k, e) {
+    var tag = (e && e.target && e.target.tagName || '').toLowerCase();
+    var typing = tag === 'input' || tag === 'textarea' || tag === 'select' ||
+                 (e && e.target && e.target.isContentEditable);
+    /* 输入框内若没有焦点元素，按 activeElement 判断一次，防止原生转发时 target 为 document */
+    var ae = document.activeElement;
+    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) typing = true;
 
     if (BACK_KEYS[k]) {
-      if (typing && k === 'Backspace') return; // 输入框内退格正常删除
-      if (BB.ui && !U.$('#overlay').hidden) { BB.ui.closeModal(); e.preventDefault(); return; }
-      e.preventDefault(); BB.router.back(); return;
+      if (typing && k === 'Backspace') return false;   // 输入框内退格正常删除
+      var ov = document.getElementById('overlay');
+      if (BB.ui && ov && !ov.hidden) {
+        if (e && e.preventDefault) e.preventDefault();
+        BB.ui.closeModal(); return true;
+      }
+      if (e && e.preventDefault) e.preventDefault();
+      BB.router.back(); return true;
     }
     if (DIRS[k]) {
-      if (typing && (k === 'ArrowLeft' || k === 'ArrowRight')) return;
-      if (move(DIRS[k])) e.preventDefault();
-      return;
+      if (typing && (k === 'ArrowLeft' || k === 'ArrowRight')) return false;
+      var moved = move(DIRS[k]);
+      if (moved && e && e.preventDefault) e.preventDefault();
+      return moved;
     }
     if (OK_KEYS[k]) {
-      if (typing && (k === 'Enter' || k === ' ' || k === 'Spacebar')) return;
+      if (typing) return false;  // 输入框交给系统 / 输入法
+      if (e && e.repeat) return true;  // 长按连发不重复提交
       var a = document.activeElement;
-      if (a && a.getAttribute('role') === 'button') { e.preventDefault(); a.click(); return; }
-      if (a && a.tagName === 'BUTTON') return; // 浏览器原生处理
+      if (!a || a === document.body) return false;
+      /* 旧 WebView 里 BUTTON / role=button 按确定键不会自动 click，
+         这里主动触发并阻止默认，避免「没反应」或「触发两次」。 */
+      if (a.tagName === 'BUTTON' || a.getAttribute('role') === 'button' ||
+          (a.hasAttribute && a.hasAttribute('tabindex'))) {
+        if (e && e.preventDefault) e.preventDefault();
+        a.click();
+        return true;
+      }
+      /* a[href] 保留浏览器原生的 Enter 激活（含 hash 路由跳转） */
     }
+    return false;
+  }
+
+  /* APK 的 dispatchKeyEvent 消费原生按键后调用 BB.native.key()，
+     compat.js 派发的事件同样到达这里，因此只有一条处理路径。 */
+  document.addEventListener('keydown', function (e) {
+    handle(keyOf(e), e);
   }, true);
 
-  /* 每次渲染后，在 TV 模式下自动给首个主要按钮焦点 */
   BB.tv = {
     _keyOf: keyOf,
+    handle: handle,
+    move: move,
     autoFocus: function () {
-      if (!BB.store.get().settings.tvMode) return;
+      if (!BB.store.get().settings.tvMode && !(BB.native && BB.native.isApk)) return;
       var root = U.$('#app');
       var el = root && (root.querySelector('[data-autofocus]') || root.querySelector('.btn-primary') || root.querySelector('.dock-item.active'));
       if (el) setTimeout(function () { try { el.focus(); } catch (e) {} }, 60);
     },
     refreshHint: function () {
       var h = U.$('#tv-hint');
-      if (h) h.hidden = !BB.store.get().settings.tvMode;
+      if (h) h.hidden = !(BB.store.get().settings.tvMode || (BB.native && BB.native.isApk));
     }
   };
 })();

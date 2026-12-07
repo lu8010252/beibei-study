@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 家里 Docker 服务通常是局域网 http://IP:8787，
+     Android 9+ 默认禁止明文流量，这里显式允许，否则投影会白屏。 -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

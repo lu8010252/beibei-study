@@ -1,0 +1,146 @@
+# 贝贝学习中心
+
+面向 **3–6 岁、零汉字基础** 儿童的简体中文识字与阅读网站。原创「方块探险 / 收集字灵」风格，不含任何第三方卡通素材。
+
+整站是**零构建的纯静态站点**（classic script + `window.BB` 命名空间），既能直接双击 `index.html` 打开，也能放在自己的服务器上供电脑、手机、平板、投影一起使用。学习进度由你自己的服务器保管，**不经过任何第三方云服务**。
+
+---
+
+## 一、快速开始（推荐：自己的服务器 + Docker）
+
+所有设备访问**同一个地址**，进度自动合并同步。
+
+```bash
+# 1. 拿到代码
+git clone https://github.com/lu8010252/beibei-study.git
+cd beibei-study
+
+# 2. 启动（默认端口 8787）
+docker compose up -d
+
+# 3. 建议设一个家庭配对码，防止同网段其它设备误连
+BB_PAIR_CODE=123456 docker compose up -d
+```
+
+然后浏览器打开 `http://服务器IP:8787/`。
+
+| 环境变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `BB_PORT` | `8787` | 站点端口 |
+| `BB_PAIR_CODE` | 空 | 家庭配对码；设了之后新设备需输入一次 |
+
+进度保存在挂载卷 `./data/state.json`，容器重建不丢，每次覆盖前自动留备份。健康检查 `GET /api/health`，状态接口 `GET/POST /api/state`，配对码短链 `GET /p/123456`。
+
+> 纯 HTTP 局域网下站点完全可用，只是没有离线缓存；PWA「添加到主屏幕」需要 HTTPS，可启用 `docker compose --profile https up -d`（Caddy 反代，配置见 `tools/Caddyfile.example`）。
+
+不跑服务时（例如直接开 `index.html` 或放 GitHub Pages），站点自动退回**本机 localStorage** 存储，换设备需要用家长中心的「导出 / 导入 JSON 备份」。
+
+---
+
+## 二、三种设备怎么用
+
+| 设备 | 用法 |
+| --- | --- |
+| 电脑 / 手机 / 平板 | 浏览器打开同一个地址；触屏点按、鼠标点击、键盘方向键 + 回车都支持 |
+| 投影 / 电视（安卓 8.0） | **推荐安装仓库里的 WebView 壳 APK**，见下一节；也可以装 Chrome 138 或以下版本后打开网页并点顶栏 `TV` |
+
+### 为什么投影要单独装 APK
+
+安卓 8.0 的系统 WebView 通常是 **Chrome 62 且无法升级**，而 Chrome 139 起要求 Android 10，投影能装的最高版本是 Chrome 138。老内核有三个坑：
+
+- `flex gap` / `:focus-visible` / `inset` / `aspect-ratio` 等 CSS 不支持，界面会错位、遥控焦点框消失；
+- 遥控器确定键不会自动触发 `click()`，按了「没反应」；
+- 系统缺中文语音包时，`speechSynthesis` 不出声，拼音点读失效。
+
+站点侧已经做了兼容层（`assets/css/legacy.css` + `assets/js/core/compat.js`），APK 侧再补齐**原生遥控器按键转发**与**原生中文 TTS**。详见 [`android/README.md`](android/README.md)。
+
+### 拿 APK 的两种方式
+
+1. **GitHub Actions 出包（不用装 Android Studio）**：进入仓库 Actions → 「构建投影 APK」→ Run workflow。
+   - 可选填 `server_url`（如 `http://192.168.1.10:8787`），装到投影上首次打开就直接进学习页，省得用遥控器打字；
+   - 可选填 `release_tag`（如 `v1.0.0`）同时发布到 Release；
+   - 构建完成后在 Artifacts 下载 `beibei-study-v1.0.0-release.apk`。
+2. **本地构建**：装 JDK 21 + Android SDK 35，进 `android/` 执行 `./gradlew assembleRelease`，产物在 `android/app/build/outputs/apk/release/`。
+
+把 APK 拷到 U 盘插到投影上（或用 adb）安装即可。首次打开填一次服务器地址，之后遥控器 **↑↓←→ 选择、确定进入、返回回上一页**；**菜单键 / 长按返回键**回到地址设置页。
+
+---
+
+## 三、内容与学习规则
+
+### 零基础起步内容（内置，可正式使用）
+
+内置**原创整理 41 个基础高频字 / 2 册 / 4 篇完整故事**，每个字配 2 个真实词语和简单例句，例句尽量只用库内字。首次进入点「一键载入内置起步字库」即可开始，不需要先找题库。
+
+> `dhjz/hanzi-study` 只在导入页提供格式适配入口，**未直接采用其数据**（其例句大量超出零基础范围）。适配后的条目标注「待家长逐条校正」。
+
+### 每日 / 周末
+
+- 周一至周五每天默认 2 个新字（家长可调），固定顺序：**认识新字 → 配套阅读 → 单字与词语复习 → 简单句子复习**。
+- 点「继续」默认会读；**明确点「不会」**才进生字表。只打开页面或中途退出不计完成。
+- 周六、周日**共用一套复习**（不是每天一套），覆盖本周全部新字新词，约 30 题；顺序：单字认读 → 词语认读 → 选择正确词语组合 → 短句选词填空。一题中不同词可分别标「不会」；周六没做完周日继续，周六完成周日显示已完成；可再练，但**整个周末只发一次奖励**。
+- 基础识字量按导入题库**去重实时计算**，不写死数字。等级从 1 开始，**仅按本站新学字数**增长，基础已认识字不计入升级。
+
+### 阅读
+
+- 每天优先推荐含当天新字的**完整故事或连贯篇章**，不截取孤立句子；无匹配时安排历史类拓展阅读。
+- 题库外汉字自动标拼音，可显示 / 隐藏并朗读；点单字或选中多个字加入生字表。
+- 每篇配帮助理解的图片，**示意图统一标注「示意图 · 原创绘制」**，不冒充视频截图。
+- 历史故事支持每集上 / 下篇、每篇 14 页；已读完的原有整集保持原样。按顺序完成才解锁后续篇章；**回看不再获得任何奖励**。
+- 若提供视频：必须**先提取并校对字幕**（删脚注碎片、重复字幕、不通顺内容）再整理成正文，未经校对的识别结果不会当作正式正文。
+
+### 诚实边界
+
+**没有提供的题库、故事、视频，绝不声称已导入**，一律先给清晰的导入入口。拼音、数学、英语目前**只预留位置、路由与数据空间，内容尚未开放**，占位页不显示任何虚构题目或字卡。
+
+---
+
+## 四、家长中心
+
+题库按册导入并完整展示全部字卡，可逐项校正汉字、拼音、词语、例句（含多音字的**词语级**读音校正）；可调整每日新字数、维护基础已认识字、校对字幕草稿、导出 / 恢复 JSON 备份、查看设备同步状态、载入内置起步字库与演示数据。
+
+「多设备同步」页里还有 Docker 部署与投影用法的站内说明。
+
+---
+
+## 五、目录结构
+
+```
+beibei-learning-center/
+├── index.html                 站点入口（脚本加载顺序、PWA、兼容层）
+├── manifest.webmanifest      PWA 清单（SVG 图标）
+├── sw.js                     Service Worker（仅 HTTPS/localhost 注册，不缓存 /api/*）
+├── assets/
+│   ├── css/style.css         主视觉（原创方块字灵 / TV 模式）
+│   ├── css/legacy.css        Chrome 62 老 WebView 降级样式
+│   ├── js/core/compat.js     特性检测 + APK 原生桥
+│   ├── js/core/tv.js         遥控器方向键 / 确认 / 返回
+│   ├── js/core/speech.js     Web Speech / 原生中文 TTS
+│   ├── js/core/sync.js       字段级合并同步
+│   ├── js/data/starter.js    零基础起步字库与故事
+│   ├── js/data/subjects.js   学科扩展注册表
+│   └── js/data/pinyin-data.js 离线拼音词典（约 2 万字）
+├── tools/sync_server.py      静态托管 + 版本化状态接口（仅 Python 标准库）
+├── tools/make_icons.py       PWA PNG 图标生成（Docker 构建时）
+├── tools/make_android_assets.py  TV banner / launcher 图标生成
+├── Dockerfile / docker-compose.yml / tools/Caddyfile.example
+├── android/                  投影 WebView 壳工程（见 android/README.md）
+└── .github/workflows/android-apk.yml   APK 自动出包
+```
+
+---
+
+## 六、隐私与合规
+
+- 学习进度只存在**你自己的服务器**（Docker 挂载卷）；没有官方云服务、没有第三方统计或上报。
+- APK 内**不含站点源码、题库或故事**，运行时从你自己的服务器加载。
+- 所有角色、字灵、插画均为原创 SVG / 程序绘制，**未使用宝可梦或其它第三方素材**。
+- 参考了公开项目的**兼容性思路**（`LEANBACK_LAUNCHER`、DPAD keyCode、`click()` 兜底、老 WebView shim 等），**未复制任何第三方项目源码**；Gradle wrapper 引导文件为 Gradle 官方 Apache-2.0 组件。
+- `android/app/debug.keystore` 是仓库内固定的**调试签名**（标准口令），仅用于家庭自用与覆盖安装，请勿用于应用商店或对外分发。
+
+---
+
+## 七、验证情况
+
+- 前端：jsdom 冒烟 60 + 47 + 69 项、Python 服务端端到端 20 项，共 **196 项全通过、零运行时错误**；无头 Chrome 桌面 / 500px 窄屏 / 同步页 / 学科占位页截图验收无裁切。
+- Android：CI 中由 JDK 21 + Android SDK 35 实际编译出包；本地无 Android SDK，故本地只做静态交叉引用校验与 JS/HTML 语法检查。

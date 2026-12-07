@@ -132,7 +132,7 @@
       if (syncBtn) syncBtn.onclick = function () { BB.router.go('/parent/sync'); };
       var tvBtn = U.$('#tv-toggle');
       if (tvBtn) tvBtn.onclick = function () {
-        S.update(function (s) { s.settings.tvMode = !s.settings.tvMode; });
+        S.update(function (s) { s.settings.tvMode = !s.settings.tvMode; s.settings.tvModeUserSet = true; });
         BB.router.dispatch();
         BB.ui.toast(BB.store.get().settings.tvMode ? '已开启电视模式：方向键 + 确定键操作' : '已关闭电视模式');
       };
@@ -176,6 +176,13 @@
   BB.router.add('/parent/:tab', function (ctx) { BB.views.parent(ctx); });
   BB.router.fallback(function () { BB.router.go('/home', true); });
 
+  /* 投影 APK 内默认进入电视模式（遥控器是唯一输入方式）。
+     只在从未显式设置过时自动开启，不覆盖家长的选择。 */
+  if (BB.native && BB.native.isApk) {
+    S.update(function (s) {
+      if (!s.settings.tvMode && !s.settings.tvModeUserSet) s.settings.tvMode = true;
+    });
+  }
   /* 恢复 TV 模式显示 */
   document.body.classList.toggle('tv-mode', !!S.get().settings.tvMode);
   BB.router.start();

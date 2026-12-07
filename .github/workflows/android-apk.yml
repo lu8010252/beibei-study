@@ -1,0 +1,160 @@
+# 贝贝学习中心 · 投影 / 电视 APK 自动出包
+#
+# 为什么需要它：安卓 8.0 投影的系统 WebView 常为 Chrome 62 且无法升级，
+# 直接装新版 Chrome 也受系统版本限制。这个 WebView 壳用原生层补齐了
+# 遥控器按键、中文 TTS、全屏与明文局域网访问，比在投影上折腾浏览器更稳。
+#
+# 本工作流只做构建，不上传任何数据、不接入第三方服务；APK 里不含站点源码，
+# 运行时从家里自己的 Docker 服务器加载网页。
+
+name: 构建投影 APK
+
+on:
+  # 手动出包：Actions 页面点「Run workflow」，可预置服务器地址、可选发布 Release
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: '预置家里 Docker 服务器地址（如 http://192.168.1.10:8787）。留空则装到投影后用遥控器填一次'
+        required: false
+        type: string
+        default: ''
+      release_tag:
+        description: '可选：填 v1.0.0 之类版本号，同时发布到 GitHub Release（不填只上传构建产物）'
+        required: false
+        type: string
+        default: ''
+
+  # 只改了 Android 工程或本工作流时才自动构建，避免每次改网页都出包
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-apk.yml'
+    # 打 v* 标签时同时发布 Release（path 过滤对 tag push 不生效，无需担心）
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+
+      - name: 准备 JDK 21（AGP 8.13 要求 JDK 17+）
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: 准备 Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: 接受许可并安装编译所需组件
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "platform-tools" > /dev/null
+          echo "已安装："
+          sdkmanager --list_installed | grep -E 'platforms;android-35|build-tools;35' || true
+
+      - name: 缓存 Gradle 依赖
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: ${{ runner.os }}-gradle-
+
+      - name: 读取版本号
+        id: ver
+        run: |
+          V=$(sed -n "s/.*appVersionName = '\([^']*\)'.*/\1/p" android/variables.gradle)
+          if [ -z "$V" ]; then echo "未读到 appVersionName"; exit 1; fi
+          echo "value=$V" >> "$GITHUB_OUTPUT"
+          echo "版本号：v$V"
+
+      - name: 构建 debug 与 release
+        working-directory: android
+        env:
+          # 用环境变量传值，避免把工作流输入直接拼进 shell 造成注入
+          BB_URL: ${{ inputs.server_url }}
+        run: |
+          chmod +x gradlew
+          # 幂等保险：即便 gradlew 被某次 Windows 提交带成 CRLF，也先规整成 LF
+          sed -i 's/\r$//' gradlew
+          if [ -n "$BB_URL" ]; then
+            case "$BB_URL" in
+              http://*|https://*) ;;
+              *) echo "::error::服务器地址必须以 http:// 或 https:// 开头"; exit 1 ;;
+            esac
+            if printf '%s' "$BB_URL" | grep -qE '[^A-Za-z0-9._:/-]'; then
+              echo "::error::服务器地址含不支持的字符，只允许字母数字和 . _ : / -"
+              exit 1
+            fi
+            echo "预置服务器地址：$BB_URL"
+            ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace -PbbServerUrl="$BB_URL"
+          else
+            echo "未预置地址：APK 首次启动会进入「连接服务器」配置页"
+            ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
+          fi
+
+      - name: 整理产物
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/debug/app-debug.apk \
+             "out/beibei-study-v${{ steps.ver.outputs.value }}-debug.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk \
+             "out/beibei-study-v${{ steps.ver.outputs.value }}-release.apk"
+          echo "=== 产物 ==="
+          ls -lh out/
+          echo "=== 签名校验 ==="
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs \
+             "out/beibei-study-v${{ steps.ver.outputs.value }}-release.apk" 2>&1 | head -12 || true
+
+      - name: 上传 APK 构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: beibei-study-apk-v${{ steps.ver.outputs.value }}
+          path: out/*.apk
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: 发布到 GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') || inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [ -n "$RELEASE_TAG" ]; then
+            TAG="$RELEASE_TAG"
+          else
+            TAG="${GITHUB_REF#refs/tags/}"
+          fi
+          echo "发布版本：$TAG"
+          {
+            echo '## 贝贝学习中心 · 投影 / 电视 APK'
+            echo ''
+            echo '- **release**：推荐安装，已用仓库内固定调试签名签名，可直接安装与覆盖升级。'
+            echo '- **debug**：同上，另开启 WebView 调试，排查白屏时可用。'
+            echo ''
+            echo '安装后首次打开填一次家里 Docker 服务器地址（`http://服务器IP:8787`），'
+            echo '之后遥控器方向键 + 确定键即可使用；菜单键 / 长按返回键可回到地址设置页。'
+            echo ''
+            echo '> 这是家庭自用的调试签名包，请勿用于应用商店或对外分发。'
+            echo '> 站点与学习进度都在你自己的服务器上，APK 本身不含题库与故事内容。'
+          } > release_notes.md
+          if gh release create "$TAG" out/*.apk \
+              --title "贝贝学习中心 投影 APK $TAG" \
+              --notes-file release_notes.md \
+              --target "$GITHUB_SHA"; then
+            echo "Release 已创建"
+          else
+            echo "Release 已存在，改为覆盖上传 APK"
+            gh release upload "$TAG" out/*.apk --clobber
+          fi

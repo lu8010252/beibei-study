@@ -1,0 +1,106 @@
+/* 贝贝学习中心 · 老 WebView 兼容层
+   仅供 Chrome 62 / Android 8.0 投影等旧内核使用。
+   compat.js 通过 CSS.supports 特性检测给 <html> 挂 bb-no-* class，
+   现代浏览器不会命中本文件任何规则，视觉与交互保持原样。
+   参考：lu8010252/baby-study 的投影 WebView 兼容实践。
+*/
+
+/* 1) flex/grid gap：grid 用 grid-gap，flex 用子元素 margin */
+.bb-no-gap .options,
+.bb-no-gap .char-grid{grid-gap:10px}
+.bb-no-gap .grid,
+.bb-no-gap .stat-grid,
+.bb-no-gap .form-row{grid-gap:14px}
+.bb-no-gap .reader-layout{grid-gap:18px}
+.bb-no-gap .hero,
+.bb-no-gap .char-stage{grid-gap:20px}
+.bb-no-gap .map-track{grid-gap:8px}
+.bb-no-gap .row > *:not(:last-child),
+.bb-no-gap .selection-bar > *:not(:last-child),
+.bb-no-gap .modal-foot > *:not(:last-child){margin-right:10px}
+.bb-no-gap .row > *,
+.bb-no-gap .selection-bar > *,
+.bb-no-gap .modal-foot > *{margin-bottom:10px}
+.bb-no-gap .word-list > *:not(:last-child),
+.bb-no-gap .item-list > *:not(:last-child){margin-bottom:10px}
+.bb-no-gap .brand > *:not(:last-child){margin-right:11px}
+.bb-no-gap .spread > *:not(:last-child),
+.bb-no-gap .hero-actions > *:not(:last-child),
+.bb-no-gap .word-row > *:not(:last-child),
+.bb-no-gap .reader-top > *:not(:last-child),
+.bb-no-gap .reader-foot > *:not(:last-child),
+.bb-no-gap .modal-head > *:not(:last-child){margin-right:12px}
+.bb-no-gap .spread > *,
+.bb-no-gap .hero-actions > *,
+.bb-no-gap .reader-top > *,
+.bb-no-gap .reader-foot > *{margin-bottom:12px}
+.bb-no-gap .section-head > *:not(:last-child),
+.bb-no-gap .item-row > *:not(:last-child),
+.bb-no-gap .subject-card > *:not(:last-child){margin-right:14px}
+.bb-no-gap .section-head > *{margin-bottom:14px}
+.bb-no-gap .hero-side > *:not(:last-child),
+.bb-no-gap .reader-side > *:not(:last-child){margin-bottom:14px}
+.bb-no-gap .topbar-in > *:not(:last-child){margin-right:16px}
+.bb-no-gap .task-card > *:not(:last-child){margin-right:18px}
+.bb-no-gap .char-tile > *:not(:last-child){margin-bottom:2px}
+.bb-no-gap .dock-item > *:not(:last-child){margin-bottom:3px}
+.bb-no-gap .story-cover .badge-locked > *:not(:last-child){margin-right:5px}
+.bb-no-gap .pill > *:not(:last-child),
+.bb-no-gap .dock-in > *:not(:last-child),
+.bb-no-gap .row.tight > *:not(:last-child),
+.bb-no-gap .chip > *:not(:last-child),
+.bb-no-gap .stat .k > *:not(:last-child),
+.bb-no-gap .step-bar > *:not(:last-child),
+.bb-no-gap .page-dots > *:not(:last-child),
+.bb-no-gap .story-meta > *:not(:last-child),
+.bb-no-gap .tabs > *:not(:last-child),
+.bb-no-gap .tv-hint > *:not(:last-child),
+.bb-no-gap .pill.sync > *:not(:last-child){margin-right:6px}
+.bb-no-gap .step-bar > *,
+.bb-no-gap .page-dots > *,
+.bb-no-gap .story-meta > *,
+.bb-no-gap .tabs > *{margin-bottom:6px}
+.bb-no-gap .field > *:not(:last-child){margin-bottom:6px}
+.bb-no-gap .step-pill > *:not(:last-child){margin-right:7px}
+.bb-no-gap .top-stats > *:not(:last-child),
+.bb-no-gap .btn > *:not(:last-child),
+.bb-no-gap .task-card .t-side > *:not(:last-child),
+.bb-no-gap .char-hero .partner-hint > *:not(:last-child),
+.bb-no-gap .pinyin-btn > *:not(:last-child),
+.bb-no-gap .mini-row > *:not(:last-child),
+.bb-no-gap .subject-card .sc-side > *:not(:last-child){margin-right:8px}
+.bb-no-gap .top-stats > *{margin-bottom:8px}
+.bb-no-gap .story-body > *:not(:last-child){margin-bottom:8px}
+.bb-no-gap .switch > *:not(:last-child){margin-right:9px}
+
+/* 2) inset:0 —— 老 WebView 不认，弹层会尺寸塌陷，必须显式四边定位 */
+.bb-no-inset .overlay{top:0;right:0;bottom:0;left:0}
+.bb-no-inset .char-hero::before{top:0;right:0;bottom:0;left:0}
+
+/* 3) 焦点框 —— 老 WebView 无 :focus-visible，改用 :focus，否则遥控器看不见选中项 */
+.bb-no-focus-visible .focusable:focus,.bb-no-focus-visible button:focus,
+.bb-no-focus-visible a[href]:focus,.bb-no-focus-visible input:focus,
+.bb-no-focus-visible select:focus,.bb-no-focus-visible textarea:focus,
+.bb-no-focus-visible [tabindex]:focus{
+  outline:4px solid var(--yellow);outline-offset:3px;border-radius:12px;
+}
+.bb-no-focus-visible body.tv-mode .focusable:focus,.bb-no-focus-visible body.tv-mode button:focus,
+.bb-no-focus-visible body.tv-mode a[href]:focus,.bb-no-focus-visible body.tv-mode input:focus,
+.bb-no-focus-visible body.tv-mode select:focus,.bb-no-focus-visible body.tv-mode textarea:focus{
+  outline:5px solid var(--accent);outline-offset:4px;box-shadow:0 0 0 9px rgba(239,131,80,.22);
+}
+
+/* 4) aspect-ratio —— 字卡方块给最小高度，避免塌成一条 */
+.bb-no-ratio .char-tile{min-height:78px}
+
+/* 5) backdrop-filter 缺失时顶栏/底栏改为不透明，避免内容透视糊成一片 */
+.bb-no-blur .topbar{background:#fff}
+.bb-no-blur .dock{background:#fff}
+.bb-no-blur .overlay{background:rgba(30,29,38,.72)}
+
+/* 6) env(safe-area-inset-bottom) 在 calc() 中会让整条 padding 失效 */
+.bb-no-env .dock{padding:8px 12px 12px}
+
+/* 7) 老 WebView 下 TV 模式额外放大可点区域（遥控器命中率） */
+.bb-legacy body.tv-mode .btn{min-height:60px}
+.bb-legacy body.tv-mode [data-nav],.bb-legacy body.tv-mode .focusable{min-height:48px}

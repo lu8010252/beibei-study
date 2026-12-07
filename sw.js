@@ -1,11 +1,12 @@
 /* 离线缓存：只在 HTTPS 或 localhost 下由浏览器注册（浏览器安全策略要求）。
    局域网纯 HTTP 访问时不会注册，站点仍完全可用，只是没有离线缓存。
    同步接口 /api/* 一律不缓存，进度始终以服务器为准。 */
-var CACHE = 'beibei-v2';
+var CACHE = 'beibei-v4';
 var ASSETS = [
   './', './index.html', './manifest.webmanifest',
-  './assets/css/style.css',
+  './assets/css/style.css', './assets/css/legacy.css',
   './assets/icon.svg',
+  './assets/js/core/compat.js',
   './assets/js/data/pinyin-data.js',
   './assets/js/core/utils.js', './assets/js/core/store.js', './assets/js/core/sync.js',
   './assets/js/core/speech.js', './assets/js/core/pinyin.js', './assets/js/core/sprites.js',

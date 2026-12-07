@@ -1,0 +1,20 @@
+# Gradle / Android 构建产物
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+.cxx/
+captures/
+.externalNativeBuild/
+
+# 出包产物（由 GitHub Actions 上传，不入库）
+*.apk
+*.aab
+*.ap_
+
+# 安全：正式发布密钥绝不入库；仓库里只保留固定的调试签名 app/debug.keystore
+*.jks
+!app/debug.keystore
+*.keystore.release
+release.properties
