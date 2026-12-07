@@ -16,6 +16,10 @@
   BB_SITE_ROOT   站点根目录，默认本脚本上一级（Docker 中为 /app/site）
   BB_PAIR_CODE   家庭配对码；设置后所有 /api/state 请求必须带 X-BB-Code
   BB_QUIET       设为 1 关闭访问日志
+  AZURE_SPEECH_KEY     可选，微软 Azure 语音服务密钥（也可用家长中心「朗读设置」填，全设备共用）
+  AZURE_SPEECH_REGION  可选，Azure 语音资源区域，默认 japaneast
+  AZURE_SPEECH_VOICE   可选，中文音色，默认 zh-CN-XiaoxiaoNeural
+  AZURE_TTS_TIMEOUT    可选，请求 Azure 的超时秒数，默认 10
 
 接口：
   GET  /api/health   健康检查（无需配对码）
@@ -24,16 +28,29 @@
                      baseRev 与服务端不一致时返回 409 + 服务端最新 state，
                      由前端做字段级合并后重试。
   GET  /p/<code>     短链跳转 /?pair=<code>，方便给投影 / 手机一次性配置
+  GET  /api/tts/status        Azure 语音配置状态（不返回密钥）
+  POST /api/tts/config        设置 / 清除 Azure 语音配置（需配对码）
+  GET  /api/tts?text=...&voice=...&rate=...&format=mp3|wav
+                     由服务器代理请求 Azure 神经语音，返回音频二进制。
+                     Key 只留在服务器，不下发到网页 / APK；未配置时返回 503，
+                     前端自动回退到原生中文 TTS / 浏览器语音。
 
 状态只落在 BB_DATA_DIR/state.json，每次覆盖前自动留备份（最多 30 份）。
+Azure 配置落在 BB_DATA_DIR/azure_tts.json（同在挂载卷，容器重建不丢）。
 """
 import json
 import os
+import re
+import socket
+import struct
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
+from collections import OrderedDict, deque
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, quote
+from urllib.parse import urlparse, quote, parse_qs
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE_ROOT = os.path.abspath(os.environ.get('BB_SITE_ROOT') or os.path.dirname(HERE))
@@ -123,6 +140,212 @@ def local_ips():
     return ips
 
 
+# ---------------- 微软 Azure 神经语音（可选，服务器代理） ----------------
+# Key 只留在服务器（环境变量或 data/azure_tts.json），网页 / APK 只请求同源
+# /api/tts 拿音频：全设备共用一次配置，密钥不下发、不进 APK、不用每台设备重填。
+AZURE_ENV_KEY = (os.environ.get('AZURE_SPEECH_KEY') or '').strip()
+AZURE_ENV_REGION = (os.environ.get('AZURE_SPEECH_REGION') or '').strip() or 'japaneast'
+AZURE_ENV_VOICE = (os.environ.get('AZURE_SPEECH_VOICE') or '').strip() or 'zh-CN-XiaoxiaoNeural'
+try:
+    AZURE_TTS_TIMEOUT = max(3.0, min(30.0, float(os.environ.get('AZURE_TTS_TIMEOUT') or '10')))
+except ValueError:
+    AZURE_TTS_TIMEOUT = 10.0
+
+AZURE_CONFIG_FILE = os.path.join(DATA_DIR, 'azure_tts.json')
+AZURE_REGION_RE = re.compile(r'^[a-z0-9]{2,32}$')
+AZURE_VOICE_RE = re.compile(r'^[A-Za-z0-9\-]{1,64}$')
+AZURE_CACHE_LIMIT = 200
+AZURE_RATE_LIMIT = 240          # 每分钟最多合成次数，防止公网被刷
+AZURE_MAX_TEXT = 200
+
+AZURE_VOICES = [
+    {'id': 'zh-CN-XiaoxiaoNeural', 'name': '晓晓 · 温和女声（推荐）'},
+    {'id': 'zh-CN-XiaoyiNeural', 'name': '晓伊 · 亲切女声'},
+    {'id': 'zh-CN-XiaoshuangNeural', 'name': '晓双 · 童声（低龄更亲切）'},
+    {'id': 'zh-CN-YunxiNeural', 'name': '云希 · 活泼男声'},
+    {'id': 'zh-CN-YunyangNeural', 'name': '云扬 · 播音男声'},
+    {'id': 'zh-CN-YunjianNeural', 'name': '云健 · 沉稳男声'},
+]
+
+_azure_cache = OrderedDict()
+_azure_cache_lock = threading.Lock()
+_azure_hits = deque()
+_azure_hits_lock = threading.Lock()
+_azure_last_error = ''
+_azure_error_lock = threading.Lock()
+
+
+def azure_config():
+    """环境变量优先；否则读家长中心保存在挂载卷里的配置。"""
+    cfg = {'key': '', 'region': AZURE_ENV_REGION, 'voice': AZURE_ENV_VOICE,
+           'enabled': True, 'source': 'file', 'readOnly': False}
+    if AZURE_ENV_KEY:
+        cfg.update({'key': AZURE_ENV_KEY, 'source': 'env', 'readOnly': True})
+        return cfg
+    try:
+        with open(AZURE_CONFIG_FILE, 'r', encoding='utf-8') as f:
+            d = json.load(f)
+        if isinstance(d, dict):
+            cfg['key'] = str(d.get('key') or '').strip()
+            cfg['region'] = str(d.get('region') or AZURE_ENV_REGION).strip()
+            cfg['voice'] = str(d.get('voice') or AZURE_ENV_VOICE).strip()
+            cfg['enabled'] = bool(d.get('enabled', True))
+    except Exception:
+        pass
+    if not cfg['key']:
+        cfg['source'] = 'none'
+    return cfg
+
+
+def azure_status():
+    c = azure_config()
+    with _azure_error_lock:
+        err = _azure_last_error
+    with _azure_cache_lock:
+        n = len(_azure_cache)
+    return {
+        'enabled': bool(c['key'] and c['enabled']),
+        'configured': bool(c['key']),
+        'source': c['source'], 'readOnly': c['readOnly'],
+        'region': c['region'], 'voice': c['voice'],
+        'voices': AZURE_VOICES, 'lastError': err, 'cacheSize': n,
+        'pairRequired': bool(PAIR_CODE)
+    }
+
+
+def azure_save_config(patch):
+    global _azure_last_error
+    if AZURE_ENV_KEY:
+        return 409, {'error': 'readonly',
+                     'message': '密钥由服务器环境变量 AZURE_SPEECH_KEY 提供，请在 compose / 面板里修改'}
+    cur = azure_config()
+    # 只有显式传 key 才改密钥：空字符串 = 清除配置；不传 = 保留现有 Key。
+    # 这样家长中心只改音色 / 区域时不必再输一遍密钥。
+    key = str(patch['key']).strip() if 'key' in patch else cur['key']
+    region = str(patch.get('region') or '').strip().lower() or cur['region']
+    voice = str(patch.get('voice') or '').strip() or cur['voice']
+    enabled = ((patch.get('enabled') is not False) if 'enabled' in patch
+               else cur['enabled'])
+    if len(key) > 256:
+        return 400, {'error': 'bad_key', 'message': '密钥过长'}
+    if not AZURE_REGION_RE.match(region):
+        return 400, {'error': 'bad_region', 'message': '区域只能是小写字母和数字，例如 japaneast / koreacentral'}
+    if not AZURE_VOICE_RE.match(voice):
+        return 400, {'error': 'bad_voice', 'message': '音色名不合法，例如 zh-CN-XiaoxiaoNeural'}
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        if not key:
+            if os.path.isfile(AZURE_CONFIG_FILE):
+                os.remove(AZURE_CONFIG_FILE)
+        else:
+            tmp = AZURE_CONFIG_FILE + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump({'key': key, 'region': region, 'voice': voice,
+                           'enabled': enabled}, f, ensure_ascii=False)
+            os.replace(tmp, AZURE_CONFIG_FILE)
+        with _azure_cache_lock:
+            _azure_cache.clear()
+        with _azure_error_lock:
+            _azure_last_error = ''
+    except Exception as e:
+        return 500, {'error': 'save_failed', 'message': str(e)}
+    return 200, azure_status()
+
+
+def _xml_escape(s):
+    return (s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+             .replace('"', '&quot;').replace("'", '&apos;'))
+
+
+def build_ssml(text, voice, percent):
+    """幼儿跟读要慢一点：rate 由前端语速 0.5~1.5 映射为 -50%~+50%。"""
+    prosody = '%+d%%' % percent
+    return ('<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="zh-CN">'
+            '<voice name="%s"><prosody rate="%s">%s</prosody></voice></speak>'
+            % (voice, prosody, _xml_escape(text)))
+
+
+def pcm_to_wav(pcm):
+    """Azure 的 raw PCM 没有文件头，旧 WebView 播不了，补 44 字节标准 WAV 头。"""
+    n = len(pcm)
+    header = (b'RIFF' + struct.pack('<I', 36 + n) + b'WAVEfmt ' +
+              struct.pack('<IHHIIHH', 16, 1, 1, 16000, 32000, 2, 16) +
+              b'data' + struct.pack('<I', n))
+    return header + pcm
+
+
+def describe_azure_error(e):
+    if isinstance(e, urllib.error.HTTPError):
+        code = e.code
+        if code in (401, 403):
+            return 'Azure 密钥或区域不对（HTTP %d），请核对 Key 与资源所在区域' % code
+        if code == 429:
+            return 'Azure 请求太频繁或免费额度已用完（HTTP 429）'
+        if code == 400:
+            return 'Azure 拒绝了请求（HTTP 400），请检查音色名是否在该区域可用'
+        return 'Azure 返回 HTTP %d' % code
+    s = str(e)
+    low = s.lower()
+    if 'timed out' in low or isinstance(e, socket.timeout):
+        return '连接 Azure 超时（服务器到 tts.speech.microsoft.com 不通或网络慢）'
+    if 'ssl' in low or 'certificate' in low:
+        return 'HTTPS 证书校验失败，请检查服务器时间 / CA 证书：' + s
+    if isinstance(e, urllib.error.URLError):
+        return '连不上 Azure：' + str(getattr(e, 'reason', e))
+    return '朗读失败：' + s
+
+
+def azure_synthesize(cfg, text, voice, percent, fmt):
+    out_fmt = ('raw-16khz-16bit-mono-pcm' if fmt == 'wav'
+               else 'audio-16khz-64kbitrate-mono-mp3')
+    url = 'https://%s.tts.speech.microsoft.com/cognitiveservices/v1' % cfg['region']
+    req = urllib.request.Request(url, data=build_ssml(text, voice, percent).encode('utf-8'),
+                                 method='POST', headers={
+        'Ocp-Apim-Subscription-Key': cfg['key'],
+        'Content-Type': 'application/ssml+xml; charset=utf-8',
+        'X-Microsoft-OutputFormat': out_fmt,
+        'User-Agent': 'BeibeiStudy/1.0',
+    })
+    with urllib.request.urlopen(req, timeout=AZURE_TTS_TIMEOUT) as r:
+        data = r.read(3 * 1024 * 1024)
+    if not data:
+        raise RuntimeError('Azure 没有返回声音数据')
+    return pcm_to_wav(data) if fmt == 'wav' else data
+
+
+def _cache_get(k):
+    with _azure_cache_lock:
+        if k in _azure_cache:
+            _azure_cache.move_to_end(k)
+            return _azure_cache[k]
+    return None
+
+
+def _cache_put(k, v):
+    with _azure_cache_lock:
+        _azure_cache[k] = v
+        _azure_cache.move_to_end(k)
+        while len(_azure_cache) > AZURE_CACHE_LIMIT:
+            _azure_cache.popitem(last=False)
+
+
+def _rate_ok():
+    now = time.time()
+    with _azure_hits_lock:
+        while _azure_hits and _azure_hits[0] < now - 60:
+            _azure_hits.popleft()
+        if len(_azure_hits) >= AZURE_RATE_LIMIT:
+            return False
+        _azure_hits.append(now)
+    return True
+
+
+def _set_azure_error(msg):
+    global _azure_last_error
+    with _azure_error_lock:
+        _azure_last_error = msg
+
+
 class Handler(SimpleHTTPRequestHandler):
     server_version = 'BeibeiSync/1.0'
 
@@ -149,7 +372,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-BB-Code, X-BB-Device')
-        self.send_header('Access-Control-Allow-Methods', 'GET, PUT, OPTIONS')
+        self.send_header('Access-Control-Allow-Methods', 'GET, PUT, POST, OPTIONS')
         self.end_headers()
         self.wfile.write(body)
 
@@ -171,16 +394,85 @@ class Handler(SimpleHTTPRequestHandler):
         low = p.lower()
         return any(low.startswith(x) for x in DENY_PREFIXES) or low in DENY_FILES
 
+    def _audio(self, data, fmt):
+        self.send_response(200)
+        self.send_header('Content-Type', 'audio/wav' if fmt == 'wav' else 'audio/mpeg')
+        self.send_header('Content-Length', str(len(data)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _tts_code_ok(self, q):
+        if not PAIR_CODE:
+            return True
+        got = (q.get('code', [''])[0] or self.headers.get('X-BB-Code') or '').strip()
+        return got == PAIR_CODE
+
+    def handle_tts(self, q):
+        cfg = azure_config()
+        if not cfg['key'] or not cfg['enabled']:
+            return self._json(503, {'error': 'azure_not_configured',
+                                    'message': '服务器还没配置微软 Azure 语音，前端会回退到系统语音'})
+        if not self._tts_code_ok(q):
+            return self._json(401, {'error': 'pair_code_required', 'message': '需要家庭配对码'})
+        text = (q.get('text', [''])[0] or '').strip()
+        if not text or len(text) > AZURE_MAX_TEXT:
+            return self._json(400, {'error': 'bad_text',
+                                    'message': '朗读文本为空或超过 %d 字' % AZURE_MAX_TEXT})
+        voice = (q.get('voice', [''])[0] or '').strip() or cfg['voice']
+        if not AZURE_VOICE_RE.match(voice):
+            return self._json(400, {'error': 'bad_voice', 'message': '音色名不合法'})
+        try:
+            rate = float(q.get('rate', ['0.85'])[0])
+        except (TypeError, ValueError):
+            rate = 0.85
+        rate = max(0.5, min(1.5, rate))
+        percent = int(round((rate - 1) * 100))
+        fmt = 'wav' if (q.get('format', [''])[0] or '').strip().lower() == 'wav' else 'mp3'
+        ck = (text, voice, percent, fmt, cfg['key'][-8:])
+        hit = _cache_get(ck)
+        if hit is not None:
+            return self._audio(hit, fmt)
+        if not _rate_ok():
+            return self._json(429, {'error': 'too_many_requests', 'message': '朗读请求太频繁，请稍后再试'})
+        try:
+            data = azure_synthesize(cfg, text, voice, percent, fmt)
+            _set_azure_error('')
+        except Exception as e:
+            msg = describe_azure_error(e)
+            _set_azure_error(msg)
+            return self._json(502, {'error': 'azure_failed', 'message': msg})
+        _cache_put(ck, data)
+        return self._audio(data, fmt)
+
+    def handle_tts_config(self):
+        if not self._code_ok():
+            return self._json(401, {'error': 'pair_code_required', 'message': '需要家庭配对码'})
+        code, obj = azure_save_config(self._body())
+        return self._json(code, obj)
+
     def do_OPTIONS(self):
         self._json(200, {'ok': True})
 
     def do_GET(self):
-        p = urlparse(self.path).path
+        u = urlparse(self.path)
+        p = u.path
         if p == '/api/health':
+            ts = azure_status()
             return self._json(200, {
                 'ok': True, 'service': 'beibei-sync', 'version': 1,
-                'pairRequired': bool(PAIR_CODE), 'time': now_iso()
+                'pairRequired': bool(PAIR_CODE), 'time': now_iso(),
+                'tts': {'enabled': ts['enabled'], 'source': ts['source'], 'voice': ts['voice']}
             })
+        if p == '/api/tts/status':
+            return self._json(200, azure_status())
+        if p == '/api/tts':
+            return self.handle_tts(parse_qs(u.query))
         if p == '/api/state':
             if not self._code_ok():
                 return self._json(401, {'error': 'pair_code_required', 'message': '需要家庭配对码'})
@@ -203,6 +495,12 @@ class Handler(SimpleHTTPRequestHandler):
         if self._deny(p):
             return self.send_error(404, 'Not Found')
         return super().do_GET()
+
+    def do_POST(self):
+        p = urlparse(self.path).path
+        if p == '/api/tts/config':
+            return self.handle_tts_config()
+        return self._json(404, {'error': 'not_found'})
 
     def do_PUT(self):
         p = urlparse(self.path).path
@@ -251,6 +549,10 @@ def main():
     print('  本机打开：          http://127.0.0.1:%d/' % PORT)
     print('  监听地址：          0.0.0.0:%d（局域网 / 公网均可访问）' % PORT)
     print('  家庭配对码：        %s' % (PAIR_CODE if PAIR_CODE else '未开启（可直接连接）'))
+    ts = azure_status()
+    print('  微软 Azure 语音：    %s' % (
+        ('已启用（来源：%s，音色 %s）' % (ts['source'], ts['voice'])) if ts['enabled']
+        else '未配置（自动使用原生 / 浏览器语音，可在家长中心「朗读设置」里填 Key）'))
     print('  ────────────────────────────────────────────')
     print('  电脑 / 投影 / 手机打开同一个地址，学习进度自动同步。')
     print('  只开静态页面（如 GitHub Pages）时会自动退回本机存储，功能不受影响。')

@@ -64,7 +64,9 @@ docker run -d --name beibei-study --restart unless-stopped \
 | `BB_PORT` | `8787` | 站点端口 |
 | `BB_PAIR_CODE` | 空 | 家庭配对码；设了之后新设备需输入一次 |
 
-进度保存在挂载卷 `./data/state.json`，容器重建不丢，每次覆盖前自动留备份。健康检查 `GET /api/health`，状态接口 `GET/POST /api/state`，配对码短链 `GET /p/123456`。
+> 觉得系统读音生硬？可开启**微软 Azure 神经语音**：家长中心 →「朗读设置」填一次 Key，全设备共用、不用重启容器，见下方「八、微软 Azure 语音」。
+
+进度保存在挂载卷 `./data/state.json`，容器重建不丢，每次覆盖前自动留备份。健康检查 `GET /api/health`，状态接口 `GET/PUT /api/state`，配对码短链 `GET /p/123456`。
 
 > 排障时可在电脑上临时执行 `python tools/sync_server.py`（纯标准库）验证页面，但它依赖手动保持进程，**不适合 7×24 运行**；正式使用一律用上面的 Docker 容器。
 
@@ -218,7 +220,8 @@ beibei-learning-center/
 │   ├── css/legacy.css        Chrome 62 老 WebView 降级样式
 │   ├── js/core/compat.js     特性检测 + APK 原生桥
 │   ├── js/core/tv.js         遥控器方向键 / 确认 / 返回
-│   ├── js/core/speech.js     Web Speech / 原生中文 TTS
+│   ├── js/core/speech.js     Azure 调度 + Web Speech / 原生中文 TTS 回退
+│   ├── js/core/azure.js      微软 Azure 语音客户端（同源代理，不接触密钥）
 │   ├── js/core/sync.js       字段级合并同步
 │   ├── js/data/starter.js    零基础起步字库与故事
 │   ├── js/data/subjects.js   学科扩展注册表
@@ -245,9 +248,80 @@ beibei-learning-center/
 
 ---
 
-## 七、验证情况
+## 七、微软 Azure 语音（可选，改善读音）
 
-- 前端：jsdom 冒烟 60 + 47 + 69、配置页遥控器交互 33、Android / 镜像工作流交叉引用 123、配对码字符串实验 7、Python 服务端端到端 20，共 **359 项全通过、零运行时错误**；无头 Chrome 桌面 / 500px 窄屏 / 同步页 / 学科占位页截图验收无裁切。
+### 为什么
+
+系统自带 TTS（尤其安卓 8.0 投影的老 WebView）常出现**读音生硬**，或干脆没有中文语音包、按了不出声。启用后改由 **Azure 神经语音（Neural TTS）** 合成，声音自然，可挑童声 / 女声 / 男声，语速沿用「学习设置 → 朗读语速」（幼儿跟读建议 0.8~0.9，0.85 对应 SSML `rate="-15%"`）。
+
+参考项目 `lu8010252/baby-study` 的做法是**每台设备把 Key 存进浏览器、前端直连 Azure**（电视上要用遥控器逐台输入）。本项目有 7×24 常驻服务器，改成**服务器代理**：
+
+| | 参考项目 | 本项目 |
+| --- | --- | --- |
+| Key 存放 | 每台设备浏览器 localStorage | 只存服务器 `./data/azure_tts.json`（Docker 挂载卷） |
+| 配置次数 | 每台设备各填一次 | 家长中心填一次，全设备生效 |
+| 网页 / APK | 带着 Key 直连 Azure | 只请求同源 `/api/tts`，不接触 Key |
+| 重复点读 | 单设备内缓存 | 服务器缓存，跨设备复用、不重复计费 |
+
+### 准备 Key
+
+1. 在 Azure 门户创建「语音服务 / Speech」资源，定价层选免费 **F0**（免费额度以门户当前显示为准）。
+2. 记下资源的**区域**（如 `koreacentral` / `japaneast` / `eastasia`）——韩国服务器建的资源通常就是 `koreacentral`；区域必须和 Key 配对，填错会返回 401/403。
+3. 在「密钥和终结点」里复制 **Key 1**（或 Key 2）。
+
+### 配置方式 A：家长中心（推荐，不用重启容器）
+
+任意设备打开站点 → 家长中心 → **朗读设置** → 填区域与 Key → **保存配置** → **测试朗读**。配置落在服务器 `./data/azure_tts.json`，容器重建不丢；其它设备刷新页面即生效。Key 输入框在已配置时**留空 = 不修改**，只改音色 / 区域不用再贴一遍密钥；想彻底删除点「清除服务器上的 Key」。
+
+### 配置方式 B：环境变量（适合运维统一托管）
+
+在 compose 的 `environment` 里加（服务器面板里就是加环境变量）：
+
+```yaml
+environment:
+  AZURE_SPEECH_KEY: "你的 Key 1"
+  AZURE_SPEECH_REGION: "koreacentral"           # 必须和语音资源区域一致
+  AZURE_SPEECH_VOICE: "zh-CN-XiaoxiaoNeural"   # 可选，默认晓晓
+  # AZURE_TTS_TIMEOUT: "10"                    # 可选，请求 Azure 的超时秒数
+```
+
+> 用环境变量提供 Key 时，家长中心的密钥栏会变成**只读**（避免两份配置打架）；区域与音色仍可在页面调整。
+> 安全：Key 只留在服务器环境变量 / 挂载卷，**不会**下发到网页、投影 APK，也不会写进导出的 JSON 备份。公网服务器建议开 HTTPS（见第一节的 Caddy 反代）并设置 `BB_PAIR_CODE`。
+
+### 音色
+
+| 音色 | 说明 |
+| --- | --- |
+| `zh-CN-XiaoxiaoNeural` | 晓晓 · 温和女声（默认，推荐） |
+| `zh-CN-XiaoyiNeural` | 晓伊 · 亲切女声 |
+| `zh-CN-XiaoshuangNeural` | 晓双 · 童声（低龄更亲切） |
+| `zh-CN-YunxiNeural` | 云希 · 活泼男声 |
+| `zh-CN-YunyangNeural` | 云扬 · 播音男声 |
+| `zh-CN-YunjianNeural` | 云健 · 沉稳男声 |
+
+在「朗读设置」下拉里选，或直接填自定义音色名。多音字仍沿用家长中心的**词语级朗读替代文本（sayAs）**校正，Azure 合成的就是校正后的文本。
+
+### 回退与排障
+
+优先级：**Azure → 投影 APK 原生中文 TTS → 浏览器 Web Speech**。未配置、请求失败、旧 WebView 播不了 mp3 都会自动回退，学习流程不会卡住；连续失败后 60 秒内直接用系统语音，家长中心点「重试」可立刻恢复。
+
+| 现象 | 原因 / 处理 |
+| --- | --- |
+| `Azure 密钥或区域不对（401/403）` | Key 与资源区域不匹配，或复制时带了空格；核对后重新保存 |
+| `Azure 请求太频繁或免费额度已用完（429）` | F0 额度耗尽或短时间请求过多，等一会儿或换 Key 2 |
+| `连接 Azure 超时` | 服务器到 `*.tts.speech.microsoft.com` 不通；检查出站防火墙 / DNS |
+| `HTTPS 证书校验失败` | 服务器时间不对；镜像已内置 `ca-certificates` |
+| 投影上没声音 | 老 WebView 播不了 mp3，客户端自动改要 `raw-16khz-16bit-mono-pcm` 并补 44 字节 WAV 头；仍无声则回退原生 TTS |
+| `Azure 拒绝了请求（400）` | 音色名在该区域不可用，换回 `zh-CN-XiaoxiaoNeural` |
+
+服务端接口：`GET /api/tts/status`（状态，**不返回密钥**）、`POST /api/tts/config`（保存 / 清除，需配对码）、`GET /api/tts?text=...&rate=...&format=mp3|wav`（返回音频二进制）。单句上限 200 字、每分钟最多 240 次合成、音频缓存 200 条；`GET /api/health` 也带 `tts` 字段便于巡检。
+
+---
+
+## 八、验证情况
+
+- 前端：jsdom 冒烟 60 + 47 + 69、配置页遥控器交互 33、Azure 语音调度 / 回退 / 朗读设置页 22、Android / 镜像工作流交叉引用 123、配对码字符串实验 7、Python 服务端端到端 48（含 Azure 代理 28 项），共 **409 项全通过、零运行时错误**；无头 Chrome 桌面 / 500px 窄屏 / 同步页 / 学科占位页截图验收无裁切。
+  - Azure 语音：服务端用假合成函数端到端验证 SSML 转义、语速映射、WAV 头、跨设备缓存、限流、401/429 中文诊断、配对码、配置落盘与清除、环境变量只读；前端用假 `Audio` 验证 mp3→WAV 自动切换、彻底失败回退本地引擎、家长中心朗读设置页渲染。5 个 YAML 严格解析通过，全部 JS / Python 语法检查通过。
 - Android / Docker：CI 实测（2026-12-07）「构建投影 APK」与「构建 Docker 镜像」两条工作流**均 success**。
   - APK 发布在 Release `v1.0.0`（debug / release 各一个，已核对含 `classes.dex`、`AndroidManifest.xml`、配置页与 v2 签名）。
   - 镜像在 commit `4aa460a` 的 CI 中经 **QEMU + buildx** 分别构建 `linux/amd64` 与 `linux/arm64`，各做 `/api/health` 冒烟自检，并用 `tools/check_image_tar.py` 解析两个完整包内的 `manifest.json` / config，确证架构、`RepoTags=beibei-study:latest`、镜像层与启动命令，全部通过。两个包同时发布在 `v1.0.0` 与 `image-latest`（amd64 16.5 MB / arm64 49.9 MB），旧的单架构包名已清理。

@@ -25,6 +25,7 @@ on:
       - 'Dockerfile'
       - 'docker-compose.yml'
       - 'docker-compose.build.yml'
+      - 'docker-compose.panel.yml'
       - 'tools/**'
       - 'assets/**'
       - 'index.html'
@@ -89,6 +90,8 @@ jobs:
           fi
           cat /tmp/h-amd.json
           curl -fsS http://127.0.0.1:18787/ > /dev/null && echo "amd64 首页可访问"
+          curl -fsS http://127.0.0.1:18787/api/tts/status | python3 -c \
+            "import sys,json; d=json.load(sys.stdin); assert d['enabled'] is False and 'key' not in d; print('OK  amd64 /api/tts/status 可用且不泄露密钥')"
           docker rm -f bb-amd
           echo "=== 导出 amd64 镜像包 ==="
           docker save beibei-study:latest | gzip -9 > beibei-study-image-amd64.tar.gz
@@ -120,6 +123,8 @@ jobs:
           fi
           cat /tmp/h-arm.json
           curl -fsS http://127.0.0.1:18788/ > /dev/null && echo "arm64 首页可访问"
+          curl -fsS http://127.0.0.1:18788/api/tts/status | python3 -c \
+            "import sys,json; d=json.load(sys.stdin); assert d['enabled'] is False and 'key' not in d; print('OK  arm64 /api/tts/status 可用且不泄露密钥')"
           docker rm -f bb-arm
           echo "=== 导出 arm64 镜像包 ==="
           docker save beibei-study:latest | gzip -9 > beibei-study-image-arm64.tar.gz

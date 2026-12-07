@@ -22,6 +22,11 @@ services:
       BB_DATA_DIR: "/app/data"
       BB_SITE_ROOT: "/app/site"
       BB_PAIR_CODE: "${BB_PAIR_CODE:-}"
+      # 可选：微软 Azure 神经语音。更推荐在家长中心「朗读设置」里填一次 Key
+      #（存在 ./data/azure_tts.json，全设备共用、不用改这里、不用重启容器）。
+      # AZURE_SPEECH_KEY: "${AZURE_SPEECH_KEY:-}"
+      # AZURE_SPEECH_REGION: "${AZURE_SPEECH_REGION:-japaneast}"
+      # AZURE_SPEECH_VOICE: "${AZURE_SPEECH_VOICE:-zh-CN-XiaoxiaoNeural}"
     volumes:
       - ./data:/app/data
 

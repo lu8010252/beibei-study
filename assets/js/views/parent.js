@@ -10,6 +10,7 @@
     { id: 'stories',  label: '故事管理', icon: 'book' },
     { id: 'subtitle', label: '视频字幕校对', icon: 'film' },
     { id: 'settings', label: '学习设置', icon: 'settings' },
+    { id: 'voice',    label: '朗读设置', icon: 'sound' },
     { id: 'sync',     label: '多设备同步', icon: 'globe' },
     { id: 'subjects', label: '学科扩展位', icon: 'lock' },
     { id: 'data',     label: '数据备份', icon: 'save' },
@@ -413,11 +414,86 @@
         (zhVoices.length ? '<div class="field"><label>普通话语音</label><select id="set-voice">' +
           '<option value="">自动选择</option>' + zhVoices.map(function (v) {
             return '<option value="' + U.esc(v.voiceURI) + '" ' + (s.settings.voiceURI === v.voiceURI ? 'selected' : '') + '>' + U.esc(v.name + ' · ' + v.lang) + '</option>';
-          }).join('') + '</select><div class="hint">朗读使用浏览器内置普通话语音，无需下载音频素材。</div></div>' : '<div class="notice">当前浏览器未检测到中文语音，朗读将使用系统默认。Chrome / Edge 一般自带中文语音。</div>') +
+          }).join('') + '</select><div class="hint">这是回退用的浏览器内置普通话语音；已在「朗读设置」启用微软 Azure 时，朗读优先走服务器代理的神经语音。</div></div>' : '<div class="notice">当前浏览器未检测到中文语音，回退朗读将使用系统默认；可在「朗读设置」启用微软 Azure 语音。</div>') +
         '<button class="btn btn-primary" id="set-display-save">保存显示设置</button>' +
         '<div class="divider"></div>' +
         '<button class="btn btn-danger" id="set-reset">' + I('refresh', 18) + ' 重置学习进度（保留题库与故事）</button>' +
         '<div class="tiny muted" style="margin-top:8px">会清空每日记录、周末复习、本站新学汉字、生字表、伙伴、奖励与阅读进度；题库、故事和设置保留。</div>' +
+      '</div></div>';
+  }
+
+  /* ================= 朗读设置（微软 Azure 语音） ================= */
+  function viewVoice() {
+    var s = S.get();
+    var a = BB.azure ? BB.azure.status() : null;
+    var engine = BB.speech ? BB.speech.engine() : '不可用';
+    var state;
+    if (!a || !a.available) {
+      state = '<div class="notice info" id="az-status">当前使用 <strong>' + U.esc(engine) +
+        '</strong>。服务器还没配置微软 Azure 语音，系统自带语音在投影上往往生硬或干脆没有中文包。填好下面的 Key 即可换成更自然的神经语音。</div>';
+    } else if (a.paused) {
+      state = '<div class="notice warn" id="az-status">上次朗读失败，已暂时回退到 ' + U.esc(engine) +
+        '：' + U.esc(a.lastError || '未知原因') + '。点「重试」可再试一次。</div>';
+    } else if (a.enabled) {
+      state = '<div class="notice info" id="az-status">已启用 <strong>微软 Azure 神经语音</strong> · 区域 ' +
+        U.esc(a.region) + ' · 音色 ' + U.esc(a.voice) + '。所有设备共用这一份配置，不用逐台填写。</div>';
+    } else {
+      state = '<div class="notice warn" id="az-status">已配置但已停用，当前使用 ' + U.esc(engine) + '。</div>';
+    }
+    var presets = (a && a.voices && a.voices.length) ? a.voices : [];
+    return '<div class="grid g2">' +
+      '<div class="card"><div class="eyebrow">微软 Azure 语音（可选）</div>' + state +
+        (a && a.readOnly ? '<div class="notice">密钥由服务器环境变量 AZURE_SPEECH_KEY 提供，此页只读；要修改请在 compose / 面板里改。</div>' : '') +
+        '<div class="field" style="margin-top:10px"><label>Azure 语音资源所在区域</label>' +
+          '<input type="text" id="az-region" value="' + U.esc((a && a.region) || 'japaneast') +
+          '" placeholder="japaneast / koreacentral / eastasia" autocomplete="off">' +
+          '<div class="hint">必须和 Azure 门户里语音资源的「区域」一致；韩国服务器建的资源通常填 koreacentral。</div></div>' +
+        '<div class="field"><label>中文音色</label>' +
+          '<input type="text" id="az-voice" value="' + U.esc(s.settings.azureVoice || (a && a.voice) || 'zh-CN-XiaoxiaoNeural') +
+          '" placeholder="zh-CN-XiaoxiaoNeural" autocomplete="off">' +
+          (presets.length ? '<select id="az-voice-preset" style="margin-top:8px"><option value="">从常用音色里选…</option>' +
+            presets.map(function (v) {
+              return '<option value="' + U.esc(v.id) + '">' + U.esc(v.name) + ' · ' + U.esc(v.id) + '</option>';
+            }).join('') + '</select>' : '') +
+          '<div class="hint">也可以直接填音色名。低龄孩子可试「晓双」童声；音色在该区域不可用时会自动回退系统语音。</div></div>' +
+        '<div class="field"><label>Azure 密钥（Key）</label>' +
+          '<input type="password" id="az-key" value="" autocomplete="off" placeholder="' +
+          (a && a.configured ? '已配置，留空 = 不修改' : '粘贴 Azure 语音资源的 Key 1 或 Key 2') + '">' +
+          '<div class="hint">只保存在服务器的 <code>data/azure_tts.json</code>（Docker 挂载卷），不下发到网页 / 投影 APK，也不会写进导出的备份。</div></div>' +
+        '<div class="row tight" style="margin-top:12px">' +
+          '<button class="btn btn-primary" id="az-save">保存配置</button>' +
+          '<button class="btn btn-soft" id="az-test">测试朗读</button>' +
+          '<button class="btn btn-soft" id="az-retry">重试</button>' +
+          '<button class="btn btn-soft" id="az-refresh">刷新状态</button>' +
+        '</div>' +
+        '<div class="divider"></div>' +
+        '<div class="row tight">' +
+          '<button class="btn btn-soft" id="az-toggle">' +
+            (a && a.configured && !a.serverEnabled ? '启用 Azure 语音' : '停用 Azure 语音') + '</button>' +
+          '<button class="btn btn-danger" id="az-clear">清除服务器上的 Key</button>' +
+        '</div>' +
+        '<div class="tiny muted" style="margin-top:10px">没配置或朗读失败时会自动回退：投影 APK 的原生中文 TTS → 浏览器语音，学习流程不受影响。</div>' +
+      '</div>' +
+      '<div class="card"><div class="eyebrow">怎么拿到 Key</div>' +
+        '<div class="small" style="line-height:1.9;margin-top:10px">' +
+          '① 在 Azure 门户创建「语音服务 / Speech」资源，定价层选免费 <strong>F0</strong>；<br>' +
+          '② 记下资源的<strong>区域</strong>（如 koreacentral）与「密钥和终结点」里的 <strong>Key 1</strong>；<br>' +
+          '③ 把区域和 Key 填到左边保存，点「测试朗读」听一句；<br>' +
+          '④ 之后电脑、手机、投影打开同一个地址就都用这个声音，不用每台设备重填。' +
+        '</div>' +
+        '<div class="divider"></div>' +
+        '<div class="eyebrow">与参考项目的区别</div>' +
+        '<div class="small muted" style="line-height:1.9;margin-top:8px">' +
+          '参考项目把 Key 存在每台设备的浏览器里，投影上要用遥控器逐台输入。本项目由服务器代跑 Azure 请求：密钥只留在服务器，家长中心配置一次全设备生效；同一句话服务器还会缓存，重复点读不会重复计费。' +
+        '</div>' +
+        '<div class="divider"></div>' +
+        '<div class="eyebrow">语速与回退语音</div>' +
+        '<div class="small muted" style="line-height:1.9;margin-top:8px">' +
+          '当前朗读语速 <strong>' + Number(s.settings.speechRate) +
+          '</strong>（在「学习设置」里调整），Azure 会按同一数值放慢 / 加快，幼儿跟读建议 0.8~0.9。<br>' +
+          '当前引擎：<strong>' + U.esc(engine) + '</strong>。停用 Azure 后，可在「学习设置」里挑浏览器自带的普通话语音。' +
+        '</div>' +
+        (a && a.lastError ? '<div class="notice warn" style="margin-top:12px">最近一次错误：' + U.esc(a.lastError) + '</div>' : '') +
       '</div></div>';
   }
 
@@ -495,7 +571,7 @@
           '③ 首次打开填一次地址（例如 <code>http://192.168.1.10:8787/</code>）；之后遥控器方向键移动焦点、确定键进入、返回键回上一页。菜单键 / 长按返回键可回到地址设置页。<br>' +
           '④ APK 由原生层接管遥控按键并调用系统中文 TTS，解决老 WebView 确定键不触发点击、拼音点读不出声的问题；连不上会自动显示诊断页。<br>' +
           '⑤ 若服务器开了配对码，会弹出输入框，输入一次即可，之后自动同步。<br>' +
-          '⑥ <strong>也可以不装 APK</strong>：投影装浏览器（安卓 8.0 最高 Chrome 138，139 起要求 Android 10），打开同一地址后点顶栏 <strong>TV</strong> 开启电视模式；触屏 / 鼠标也一直可用。这种方式下拼音朗读依赖系统中文语音包，建议装「Google 文字转语音」并下载中文语音包。' +
+          '⑥ <strong>也可以不装 APK</strong>：投影装浏览器（安卓 8.0 最高 Chrome 138，139 起要求 Android 10），打开同一地址后点顶栏 <strong>TV</strong> 开启电视模式；触屏 / 鼠标也一直可用。这种方式下拼音朗读依赖系统中文语音包，建议装「Google 文字转语音」并下载中文语音包；更省事的是在家长中心「朗读设置」启用微软 Azure 语音，由服务器代跑，不依赖投影上的语音包。' +
         '</div>' +
         '<div class="tiny muted" style="margin-top:10px">APK 里不含题库与故事，运行时从你的服务器加载网页，更新内容不用重装 App。「添加到主屏幕 / 离线缓存」需要 HTTPS：可在 compose 里启用 --profile https（Caddy 反代）。纯 HTTP 局域网下站点照常使用，只是没有离线缓存。若页面是 HTTPS，服务器也必须 HTTPS，否则浏览器会拦截跨域请求。</div>' +
       '</div>' +
@@ -546,7 +622,7 @@
         '· 基础识字量（题库去重字量）由导入题库实时计算，没有写死数字。<br>' +
         '· 周一至周五每天默认 2 个新字，家长可调；顺序固定为：认识新字 → 配套阅读 → 单字与词语复习 → 简单句子复习。<br>' +
         '· 每个新字尽量配 2 个真实词语与简单例句；例句优先用题库内汉字，没有合适词语时不硬凑。<br>' +
-        '· 拼音点击发普通话声音（浏览器内置语音）；多音字支持词语级拼音 / 朗读替代文本校正。<br>' +
+        '· 拼音点击发普通话声音（优先微软 Azure 神经语音，未配置时用浏览器 / 原生语音）；多音字支持词语级拼音 / 朗读替代文本校正。<br>' +
         '· 点「继续」默认会读；明确点「不会」才进生字表。只打开页面或中途退出不计完成。<br>' +
         '· 展示累计已认识汉字、本站新增识字量、完成学习天数、本周目标与已学字列表。<br>' +
         '· 等级从 1 开始，仅按本站新学字数增长；基础已认识汉字不计入升级。<br><br>' +
@@ -581,7 +657,7 @@
       '<div class="card" style="margin-top:16px"><div class="eyebrow">几个实现上的取舍（可讨论调整）</div>' +
         '<div class="notice warn" style="line-height:2;margin-top:10px">· 无第三方后端依赖；进度文件在你服务器挂载卷里，离线时本机照常可用。<br>' +
         '· 拼音词典内置 2 万余常用汉字（含声调），离线可用；多音字以「常见词表 + 家长词语级校正」兜底。<br>' +
-        '· 朗读优先用浏览器内置普通话语音；投影 APK 内改用系统原生中文 TTS（<code>BeibeiNative.speak</code>），解决老 WebView 语音包缺失导致不出声；不自带音频文件。<br>' +
+        '· 朗读优先级：<strong>服务器代理的微软 Azure 神经语音</strong>（家长中心「朗读设置」配置一次、全设备共用，密钥只留服务器）→ 投影 APK 原生中文 TTS（<code>BeibeiNative.speak</code>）→ 浏览器内置普通话语音；老 WebView 播不了 mp3 时自动换 WAV，任一环节失败都会继续回退，不自带音频文件。<br>' +
         '· 每 5 个本站新学字升 1 级；每日完成 5 星 + 每新字 1 星，首次读完篇章 3 星，周末复习 10 星。<br>' +
         '· 站点不解码视频文件，需先自行提取字幕 / 识别文本再粘贴校对。<br>' +
         '· 「添加到主屏幕 / 离线缓存」需 HTTPS（compose 的 --profile https 用 Caddy 反代）；纯 HTTP 局域网仍可正常使用。</div></div>';
@@ -810,6 +886,67 @@
       };
     }
 
+    if (tab === 'voice') {
+      var preset = U.$('#az-voice-preset');
+      if (preset) preset.onchange = function () {
+        if (preset.value) U.$('#az-voice').value = preset.value;
+      };
+      U.$('#az-save').onclick = function () {
+        var cfg = {
+          region: U.$('#az-region').value.trim(),
+          voice: U.$('#az-voice').value.trim()
+        };
+        var key = U.$('#az-key').value.trim();
+        if (key) cfg.key = key;              // 留空 = 保留服务器上已有的 Key
+        BB.azure.save(cfg).then(function () {
+          S.update(function (s) { s.settings.azureVoice = cfg.voice; });
+          BB.ui.toast('Azure 语音配置已保存，所有设备共用');
+          BB.router.dispatch();
+        }).catch(function (e) {
+          BB.ui.toast('保存失败：' + (e && e.message ? e.message : '未知错误'));
+        });
+      };
+      U.$('#az-test').onclick = function () {
+        BB.azure.probe(true).then(function () {
+          BB.ui.toast('正在试听（' + BB.speech.engine() + '）…');
+          BB.speech.speak('你好，小朋友，我们一起学汉字吧');
+        });
+      };
+      U.$('#az-retry').onclick = function () {
+        BB.azure.retry().then(function () {
+          BB.ui.toast('已重新连接 Azure 语音'); BB.router.dispatch();
+        });
+      };
+      U.$('#az-refresh').onclick = function () {
+        BB.azure.probe(true).then(function () { BB.router.dispatch(); });
+      };
+      U.$('#az-toggle').onclick = function () {
+        var on = !BB.azure.status().serverEnabled;
+        BB.azure.save({ enabled: on }).then(function () {
+          BB.ui.toast(on ? '已启用微软 Azure 语音' : '已停用，改用系统语音');
+          BB.router.dispatch();
+        }).catch(function (e) {
+          BB.ui.toast('操作失败：' + (e && e.message ? e.message : '未知错误'));
+        });
+      };
+      U.$('#az-clear').onclick = function () {
+        BB.ui.confirm({
+          title: '清除服务器上的 Azure 密钥？',
+          message: '清除后所有设备会回退到系统语音；学习进度与题库不受影响。',
+          danger: true, okText: '确认清除'
+        }).then(function (ok) {
+          if (!ok) return;
+          BB.azure.save({ key: '' }).then(function () {
+            S.update(function (s) { s.settings.azureVoice = ''; });
+            BB.azure.clearWavPreference();
+            BB.ui.toast('已清除 Azure 配置'); BB.router.dispatch();
+          }).catch(function (e) {
+            BB.ui.toast('清除失败：' + (e && e.message ? e.message : '未知错误'));
+          });
+        });
+      };
+    }
+
     if (tab === 'data') {
       U.$('#dt-export').onclick = function () { U.download('贝贝学习中心-备份-' + U.dateKey() + '.json', S.exportData()); BB.ui.toast('备份已导出'); };
       attachFile('#dt-file', '#dt-text');
@@ -860,7 +997,8 @@
     if (!TABS.some(function (t) { return t.id === tab; })) tab = 'overview';
     var body = {
       overview: viewOverview, import: viewImport, bank: viewBank, stories: viewStories,
-      subtitle: viewSubtitle, settings: viewSettings, sync: viewSync, subjects: viewSubjects,
+      subtitle: viewSubtitle, settings: viewSettings, voice: viewVoice,
+      sync: viewSync, subjects: viewSubjects,
       data: viewData, help: viewHelp
     }[tab]();
     BB.app.render(head() + tabsHtml(tab) + '<div id="parent-body">' + body + '</div>',

@@ -12,7 +12,8 @@
         tvMode: false,
         speechRate: 0.85,
         pinyinMode: 'auto',
-        voiceURI: ''
+        voiceURI: '',
+        azureVoice: ''               // 留空 = 用服务器配置的音色（家长中心「朗读设置」）
       },
       /* 题库：source = none | imported | demo */
       bank: { volumes: [], source: 'none', importedAt: '' },

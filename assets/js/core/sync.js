@@ -366,6 +366,9 @@
     use: function (name) { if (providers[name]) active = name; },
     status: statusObj,
     config: function () { return { enabled: cfg.enabled, serverUrl: cfg.serverUrl, pairCode: cfg.pairCode, deviceId: cfg.deviceId, deviceName: cfg.deviceName, auto: cfg.auto }; },
+    /* 供 Azure 语音等其它同源接口复用，避免各模块重复算服务器地址 */
+    apiUrl: function (path) { return apiBase() + path; },
+    hasServer: function () { return available(); },
     onChange: function (fn) { listeners.push(fn); },
     configure: function (opts) {
       opts = opts || {};

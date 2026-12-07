@@ -94,7 +94,9 @@ BB_SERVER_URL=http://192.168.1.10:8787 ./gradlew assembleRelease
 
 ### 中文朗读
 
-原生层用 `TextToSpeech` 加载 `Locale.SIMPLIFIED_CHINESE`；网页 `speech.js` 优先调用 `BeibeiNative.speak()`，并监听 `ttsDone()` 结束回调，另有超时兜底防止朗读序列卡住。若投影系统确实没有中文语音数据，朗读会静默跳过，其它功能不受影响——请在「设置 → 语言与输入法 → 文字转语音」安装中文语音包。
+网页 `speech.js` 的朗读优先级是：**服务器代理的微软 Azure 神经语音 → 原生 `TextToSpeech` → 浏览器 Web Speech**。Azure 在家长中心「朗读设置」里配置一次即可全设备共用，密钥只留服务器，**APK 不需要改、也不需要重新打包**；音频由 WebView 的 `<audio>` 播放（已设 `setMediaPlaybackRequiresUserGesture(false)`，逐句连读不会被拦截），老 WebView 播不了 mp3 时客户端会自动改要 WAV。
+
+原生层用 `TextToSpeech` 加载 `Locale.SIMPLIFIED_CHINESE`；网页通过 `BeibeiNative.speak()` 调用，并监听 `ttsDone()` 结束回调，另有超时兜底防止朗读序列卡住。若没启用 Azure、投影系统又确实没有中文语音数据，朗读会静默跳过，其它功能不受影响——请在「设置 → 语言与输入法 → 文字转语音」安装中文语音包，或按根目录 README 第七节启用 Azure 语音。
 
 ---
 

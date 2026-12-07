@@ -196,6 +196,9 @@
     }
   }
 
+  /* 微软 Azure 语音：探测服务器是否已配置；没配就静默走本机引擎 */
+  if (BB.azure) BB.azure.probe();
+
   /* PWA：Service Worker 只在 HTTPS / localhost 下允许注册（浏览器安全策略）。
      局域网纯 HTTP 时站点照常用，只是没有离线缓存。 */
   try {

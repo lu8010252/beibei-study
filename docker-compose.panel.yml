@@ -28,5 +28,10 @@ services:
       - "8787:8787"
     environment:
       BB_PAIR_CODE: "123456"
+      # 可选：微软 Azure 神经语音。更推荐在家长中心「朗读设置」里填一次 Key，
+      # 不用改编排、不用重建容器，所有设备立即共用。
+      # AZURE_SPEECH_KEY: "你的 Key 1"
+      # AZURE_SPEECH_REGION: "koreacentral"
+      # AZURE_SPEECH_VOICE: "zh-CN-XiaoxiaoNeural"
     volumes:
       - ./data:/app/data

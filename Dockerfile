@@ -2,6 +2,9 @@
 # 零第三方依赖，仅用 Python 标准库，镜像体积约 50 MB。
 FROM python:3.13-alpine
 
+# 代理请求 Azure 语音 REST（HTTPS）需要 CA 根证书；Alpine 基础镜像默认不带。
+RUN apk add --no-cache ca-certificates
+
 ENV PYTHONUNBUFFERED=1 \
     PORT=8787 \
     BB_DATA_DIR=/app/data \
