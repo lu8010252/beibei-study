@@ -133,11 +133,10 @@ jobs:
             gzip -t "$f" || { echo "::error::$f gzip 校验失败"; exit 1; }
             echo "OK  $f  $(stat -c%s "$f") bytes"
           done
-          echo "=== 两个包内的镜像 tag（应均为 beibei-study:latest）==="
-          for f in beibei-study-image-amd64.tar.gz beibei-study-image-arm64.tar.gz; do
-            echo -n "$f -> "
-            gzip -dc "$f" | tar -xO manifest.json | python3 -c "import sys,json;print(', '.join(x['RepoTags'] for x in json.load(sys.stdin)))"
-          done
+          # 用标准库解析 docker save 的 tar，容错处理 ./ 前缀，并确证架构与镜像 tag
+          python3 tools/check_image_tar.py \
+            beibei-study-image-amd64.tar.gz:amd64 \
+            beibei-study-image-arm64.tar.gz:arm64
 
       - name: 上传两个镜像包到 Artifacts
         uses: actions/upload-artifact@v4
