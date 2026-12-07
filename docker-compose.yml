@@ -1,6 +1,6 @@
 # 部署：docker compose up -d
 # 访问：http://<服务器IP>:8787/
-# 家庭配对码（强烈建议设置）：BB_PAIR_CODE=123456 docker compose up -d
+# 家庭配对码（强烈建议设置）：BB_PAIR_CODE="123456" docker compose up -d
 services:
   beibei:
     build: .

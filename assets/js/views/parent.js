@@ -479,12 +479,12 @@
         '<div class="notice" style="line-height:2">' +
           '在你的服务器上，把本项目目录放好后执行：<br>' +
           '<code>docker compose up -d</code><br>' +
-          '建议先设家庭配对码：<code>BB_PAIR_CODE=123456 docker compose up -d</code><br>' +
+          '建议先设家庭配对码：<code>BB_PAIR_CODE="123456" docker compose up -d</code><br>' +
           '默认端口 <code>8787</code>（可用 <code>BB_PORT=9000</code> 改）；进度存在挂载的 <code>./data/state.json</code>，容器重建不丢。<br>' +
           '健康检查：<code>/api/health</code>；状态接口：<code>/api/state</code>。<br>' +
           '同一地址打开 = 同一份进度；不跑服务时（例如 GitHub Pages）站点自动退回本机存储。' +
         '</div>' +
-        '<div class="tiny muted" style="margin-top:10px">短链：设置了配对码后，可用 <code>http://服务器:端口/p/123456</code> 给投影 / 手机一次性带上配对码。</div>' +
+        '<div class="tiny muted" style="margin-top:10px">短链：设置了配对码后，可用 <code>http://服务器:端口/p/123456</code> 给投影 / 手机一次性带上配对码。<br>配对码按纯字符串比较：命令行加引号最稳妥；网页 / 投影输入框里<strong>直接填数字，不要带引号</strong>。</div>' +
       '</div>' +
 
       '<div class="card"><div class="eyebrow">投影怎么用（安卓 8.0）</div>' +

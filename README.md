@@ -19,7 +19,7 @@ cd beibei-study
 docker compose up -d
 
 # 3. 建议设一个家庭配对码，防止同网段其它设备误连
-BB_PAIR_CODE=123456 docker compose up -d
+BB_PAIR_CODE="123456" docker compose up -d
 ```
 
 然后浏览器打开 `http://服务器IP:8787/`。
@@ -30,6 +30,12 @@ BB_PAIR_CODE=123456 docker compose up -d
 | `BB_PAIR_CODE` | 空 | 家庭配对码；设了之后新设备需输入一次 |
 
 进度保存在挂载卷 `./data/state.json`，容器重建不丢，每次覆盖前自动留备份。健康检查 `GET /api/health`，状态接口 `GET/POST /api/state`，配对码短链 `GET /p/123456`。
+
+> **配对码是纯字符串比较，三处写法不要混：**
+>
+> - **命令行 / `.env`**：写 `BB_PAIR_CODE="123456"`。纯数字不加引号也能用（环境变量本来就是字符串），但加上更稳妥：含空格、`#`、`$` 时必须加；若配对码带前导零（如 `001234`），YAML 裸写会被部分解析器当八进制数（实测 PyYAML 解析成 `668`、`000000` 变成 `0`），引号能把它锁死成字符串。
+> - **`docker-compose.yml`**：`BB_PAIR_CODE: "${BB_PAIR_CODE:-}"` 的引号是特意加的，别删（变量插值 + 保证空值仍是字符串而不是 null）。
+> - **网页 / 投影 APK 输入框、短链 `.../p/123456`**：直接填 `123456`，**绝对不要带引号**。服务端是纯字符串相等比较，输入 `"123456"`（含引号字符）会返回 401。
 
 > 纯 HTTP 局域网下站点完全可用，只是没有离线缓存；PWA「添加到主屏幕」需要 HTTPS，可启用 `docker compose --profile https up -d`（Caddy 反代，配置见 `tools/Caddyfile.example`）。
 
