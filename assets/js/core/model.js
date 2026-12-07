@@ -1,0 +1,447 @@
+/* 领域逻辑：学习计划、统计、等级、奖励、生字表、阅读进度、周末出题、篇章拆分 */
+(function () {
+  var BB = (window.BB = window.BB || {});
+  var U = BB.utils;
+  var D = BB.data;
+  var S = BB.store;
+  var LEVEL_STEP = 5;      // 每 5 个本站新学字升 1 级
+  var REVIEW_TARGET = 30;  // 周末复习目标题量（按实际内容调整）
+
+  function st() { return S.get(); }
+
+  /* ---------- 统计 ---------- */
+  function stats() {
+    var s = st();
+    var learned = Object.keys(s.learnedHere);
+    var baseline = U.uniq(s.baselineKnown);
+    var cumulative = U.uniq(baseline.concat(learned)).length;
+    var completedDays = Object.keys(s.days).filter(function (k) { return s.days[k].completedAt; }).length;
+    var wd = U.weekDates(new Date());
+    var weekKeys = wd.map(U.dateKey);
+    var weekLearned = learned.filter(function (ch) { return weekKeys.indexOf(s.learnedHere[ch].at) >= 0; }).length;
+    var weekGoal = Number(s.settings.dailyNewCount || 2) * 5;
+    return {
+      bankCount: D.bankCharCount(),
+      baselineCount: baseline.length,
+      siteNew: learned.length,
+      cumulative: cumulative,
+      completedDays: completedDays,
+      weekGoal: weekGoal,
+      weekLearned: weekLearned,
+      level: 1 + Math.floor(learned.length / LEVEL_STEP),
+      levelMod: learned.length % LEVEL_STEP,
+      levelStep: LEVEL_STEP,
+      stars: s.rewards.stars,
+      partners: s.partners.length,
+      unknown: s.unknown.length,
+      bankImported: s.bank.source !== 'none' && s.bank.volumes.length > 0,
+      storiesCount: s.stories.length
+    };
+  }
+
+  /* ---------- 奖励 ---------- */
+  function reward(s, amount, reason) {
+    s.rewards.stars += amount;
+    s.rewards.log.unshift({ at: U.now(), amount: amount, reason: reason });
+    if (s.rewards.log.length > 200) s.rewards.log.length = 200;
+  }
+
+  /* ---------- 生字表 ---------- */
+  function addUnknown(s, items) {
+    var added = 0;
+    (items || []).forEach(function (it) {
+      var text = String(it.text || '').trim();
+      if (!text) return;
+      var type = it.type || (Array.from(text).length === 1 ? 'char' : 'word');
+      var key = type + ':' + text;
+      var exist = s.unknown.find(function (u) { return (u.type + ':' + u.text) === key; });
+      if (exist) { exist.hits = (exist.hits || 1) + 1; exist.lastAt = U.now(); return; }
+      s.unknown.unshift({
+        id: U.uid(), text: text, type: type,
+        pinyin: it.pinyin || (D.charPinyin(text) || BB.pinyin.line(text)),
+        from: it.from || '学习', addedAt: U.now(), lastAt: U.now(), hits: 1
+      });
+      added++;
+    });
+    return added;
+  }
+  function removeUnknown(s, id) {
+    var i = s.unknown.findIndex(function (u) { return u.id === id; });
+    if (i >= 0) s.unknown.splice(i, 1);
+  }
+
+  /* ---------- 每日学习 ---------- */
+  function dayKey(d) { return U.dateKey(d); }
+
+  function planChars(s) {
+    var known = new Set(U.uniq(s.baselineKnown.concat(Object.keys(s.learnedHere))));
+    var cards = D.allCards().filter(function (x) { return !known.has(x.card.char); });
+    var n = U.clamp(Number(s.settings.dailyNewCount) || 2, 1, 8);
+    return U.uniq(cards.slice(0, n).map(function (x) { return x.card.char; }));
+  }
+
+  function ensureDay(date) {
+    var s = st();
+    date = date || new Date();
+    var k = dayKey(date);
+    if (!s.days[k]) {
+      s.days[k] = {
+        date: k, newChars: planChars(s),
+        steps: { new: false, reading: false, wordReview: false, sentenceReview: false },
+        marks: {}, recommendation: null, completedAt: '', reward: 0
+      };
+      S.save();
+    } else if ((!s.days[k].newChars || !s.days[k].newChars.length) && D.bankCharCount() > 0 && !s.days[k].completedAt) {
+      /* 题库是当天后来才导入的：重新生成计划，避免空计划卡死 */
+      s.days[k].newChars = planChars(s);
+      S.save();
+    }
+    return s.days[k];
+  }
+
+  /* 统一标记一个条目（单字 / 词语 / 句子），「不会」时写入生字表 */
+  function markItem(date, item, value) {
+    S.update(function (s) {
+      var k = dayKey(date || new Date());
+      if (!s.days[k]) ensureDay(date);
+      var rec = s.days[k];
+      rec.marks = rec.marks || {};
+      rec.marks[item.key] = value;
+      if (value === 'unknown') {
+        addUnknown(s, [{
+          text: item.text,
+          type: item.type || (Array.from(item.text).length === 1 ? 'char' : 'word'),
+          from: '今日学习 · ' + k
+        }]);
+      }
+    });
+  }
+
+  function setMark(date, key, value) {
+    var text = key.indexOf(':') >= 0 ? key.slice(key.indexOf(':') + 1) : key;
+    return markItem(date, { key: key, text: text, type: Array.from(text).length === 1 ? 'char' : 'word' }, value);
+  }
+
+  function setStep(date, step, value) {
+    S.update(function (s) {
+      var k = dayKey(date || new Date());
+      if (!s.days[k]) ensureDay(date);
+      s.days[k].steps = s.days[k].steps || {};
+      s.days[k].steps[step] = !!value;
+    });
+  }
+
+  function completeDay(date) {
+    var s = st();
+    date = date || new Date();
+    var k = dayKey(date), rec = s.days[k];
+    if (!rec) return null;
+    var all = ['new', 'reading', 'wordReview', 'sentenceReview'].every(function (x) { return rec.steps && rec.steps[x]; });
+    if (!all) return null;
+    if (rec.completedAt) return { already: true, rec: rec };
+
+    var gained = 0, newChars = [];
+    S.update(function (s) {
+      rec = s.days[k];
+      rec.newChars.forEach(function (ch) {
+        if (rec.marks && rec.marks['char:' + ch] === 'unknown') return; // 明确「不会」→生字表，不计新学
+        if (s.baselineKnown.indexOf(ch) >= 0) return;                   // 基础已认识，不计入升级
+        if (s.learnedHere[ch]) return;
+        s.learnedHere[ch] = { at: k, volumeId: (D.cardOf(ch) || {}).volumeId || '' };
+        newChars.push(ch);
+        s.partners.push({ char: ch, spriteId: BB.sprites.pick(ch), at: k });
+        gained++;
+      });
+      rec.completedAt = U.now();
+      var stars = 5 + gained;
+      rec.reward = stars;
+      reward(s, stars, '完成 ' + k + ' 的每日学习');
+      var before = 1 + Math.floor((Object.keys(s.learnedHere).length - gained) / LEVEL_STEP);
+      var after = 1 + Math.floor(Object.keys(s.learnedHere).length / LEVEL_STEP);
+      if (after > before) { reward(s, (after - before) * 5, '升到 ' + after + ' 级'); stars += (after - before) * 5; }
+      rec.reward = stars;
+    });
+    return { already: false, newChars: newChars, gained: gained, stars: rec.reward, level: stats().level };
+  }
+
+  /* ---------- 阅读进度 ---------- */
+  function recOf(storyId) {
+    var s = st();
+    if (!s.reading[storyId]) s.reading[storyId] = { completedParts: [], rewardedParts: [], lastPartId: '', lastPage: 0 };
+    return s.reading[storyId];
+  }
+  function isPartRead(story, part) { return recOf(story.id).completedParts.indexOf(part.id) >= 0; }
+  function isPartUnlocked(story, part) {
+    var idx = story.parts.findIndex(function (p) { return p.id === part.id; });
+    if (idx <= 0) return true;
+    return isPartRead(story, story.parts[idx - 1]);
+  }
+  function nextPart(story) {
+    for (var i = 0; i < story.parts.length; i++) {
+      if (!isPartRead(story, story.parts[i])) return story.parts[i];
+    }
+    return story.parts[0];
+  }
+
+  function completePart(story, part, ctx) {
+    ctx = ctx || {};
+    var s = st(), reread = isPartRead(story, part);
+    var stars = 0;
+    S.update(function (s) {
+      var r = recOf(story.id);
+      if (!reread) {
+        r.completedParts.push(part.id);
+        r.rewardedParts.push(part.id);
+        stars = 3;
+        reward(s, stars, '读完《' + story.title + '》· ' + part.title);
+      }
+      r.lastPartId = part.id;
+      r.lastPage = Math.max(0, part.pages.length - 1);
+      /* 来自「配套阅读」：标记当天步骤完成 */
+      if (ctx.dailyDate && ctx.dailyStep) {
+        var k = dayKey(ctx.dailyDate), rec = s.days[k];
+        if (rec) { rec.steps = rec.steps || {}; rec.steps[ctx.dailyStep] = true; rec.pendingReading = null; }
+      }
+    });
+    return { reread: reread, stars: stars };
+  }
+
+  /* ---------- 配套阅读推荐 ---------- */
+  /* 优先：包含当天新字的完整篇章；无匹配：历史类拓展阅读。绝不截取孤立句子。 */
+  function recommendFor(chars) {
+    var s = st();
+    chars = U.uniq(chars || []);
+    var hits = [];
+    s.stories.forEach(function (story) {
+      story.parts.forEach(function (part) {
+        var n = D.partHitCount(part, chars);
+        if (n > 0) hits.push({ story: story, part: part, n: n, unlocked: isPartUnlocked(story, part) });
+      });
+    });
+    hits.sort(function (a, b) {
+      if (b.n !== a.n) return b.n - a.n;
+      if (b.unlocked !== a.unlocked) return (b.unlocked ? 1 : 0) - (a.unlocked ? 1 : 0);
+      return 0;
+    });
+    if (hits.length) {
+      var best = hits[0];
+      if (best.unlocked) {
+        return { storyId: best.story.id, partId: best.part.id, kind: 'match', hits: best.n, reason: '包含今天的新字（' + best.n + '/' + chars.length + '），读完整篇章' };
+      }
+      // 命中篇章未解锁 → 顺着该故事顺序读当前可读篇章
+      var p = nextPart(best.story);
+      return { storyId: best.story.id, partId: p.id, kind: 'match', hits: best.n, reason: '这个故事包含今天的新字，按顺序先读《' + p.title + '》' };
+    }
+    // 无匹配 → 历史类拓展阅读
+    var hist = s.stories.find(function (x) { return x.type === 'history'; });
+    if (hist) {
+      var hp = nextPart(hist);
+      return { storyId: hist.id, partId: hp.id, kind: 'history', hits: 0, reason: '今天没有匹配新字的故事，安排历史类拓展阅读' };
+    }
+    var any = s.stories[0];
+    if (any) return { storyId: any.id, partId: nextPart(any).id, kind: 'history', hits: 0, reason: '今天没有匹配新字的故事，安排拓展阅读' };
+    return { storyId: '', partId: '', kind: 'none', hits: 0, reason: '故事库还是空的，去家长中心导入故事' };
+  }
+
+  /* ---------- 周末复习 ---------- */
+  function weekInfo(d) {
+    d = d || new Date();
+    var key = U.weekKey(d);
+    var ds = U.weekDates(d).slice(0, 5);
+    var s = st();
+    var chars = [];
+    ds.forEach(function (day) {
+      var rec = s.days[U.dateKey(day)];
+      if (rec && rec.newChars) chars = chars.concat(rec.newChars);
+    });
+    chars = U.uniq(chars);
+    var words = [], wseen = {};
+    chars.forEach(function (ch) {
+      D.wordsOf(ch).forEach(function (w) { if (!wseen[w.text]) { wseen[w.text] = 1; words.push(w); } });
+    });
+    return { key: key, dates: ds, chars: chars, words: words, label: U.weekLabel(d) };
+  }
+
+  function sentencesPool(chars) {
+    var out = [], seen = {};
+    chars.forEach(function (ch) {
+      D.sentencesOf(ch).forEach(function (t) { if (!seen[t]) { seen[t] = 1; out.push({ text: t, char: ch }); } });
+    });
+    return out;
+  }
+
+  function buildReview(d) {
+    var info = weekInfo(d);
+    var seed = 'review-' + info.key;
+    var qs = [], n = 0;
+    function q(o) { o.id = 'q' + (++n); qs.push(o); return o; }
+
+    /* 阶段 1 · 单字认读 */
+    info.chars.forEach(function (ch) {
+      q({ phase: 1, type: 'char', main: ch, pinyin: D.charPinyin(ch), words: [ch], title: '这个字念什么？' });
+    });
+
+    /* 阶段 2 · 词语认读（一题含多个词，可分别标记「不会」） */
+    var w = info.words.slice();
+    for (var i = 0; i < w.length; i += 3) {
+      var group = w.slice(i, i + 3);
+      q({ phase: 2, type: 'words', words: group.map(function (x) { return x.text; }), wordMeta: group, title: '读一读，把不认识的词标出来' });
+    }
+
+    /* 阶段 3 · 选择正确词语组合 */
+    var p3chars = U.shuffle(info.chars, seed + '-p3').slice(0, 6);
+    var allWordTexts = info.words.map(function (x) { return x.text; });
+    p3chars.forEach(function (ch, idx) {
+      var own = info.words.filter(function (x) { return x.char === ch && x.text.indexOf(ch) >= 0; });
+      var correct = (own[0] || { text: ch }).text;
+      var distract = U.shuffle(allWordTexts.filter(function (t) { return t.indexOf(ch) < 0; }), seed + '-d3-' + idx).slice(0, 3);
+      var opts = U.shuffle(U.uniq([correct].concat(distract)), seed + '-o3-' + idx).slice(0, 4);
+      if (opts.indexOf(correct) < 0) opts[0] = correct;
+      q({ phase: 3, type: 'choose', main: ch, pinyin: D.charPinyin(ch), answer: correct, options: opts, words: opts, title: '哪个词里有「' + ch + '」？' });
+    });
+
+    /* 阶段 4 · 短句选词填空 */
+    var pool = U.shuffle(sentencesPool(info.chars), seed + '-p4').slice(0, 6);
+    pool.forEach(function (sen, idx) {
+      var target = null;
+      var candidates = info.words.filter(function (x) { return x.text.length >= 2 && sen.text.indexOf(x.text) >= 0; });
+      candidates.sort(function (a, b) { return b.text.length - a.text.length; });
+      target = candidates[0];
+      var correct = target ? target.text : (sen.text.match(/[\u4e00-\u9fa5]{2}/) || [''])[0];
+      var parts = correct ? sen.text.split(correct) : [sen.text];
+      var distract = U.shuffle(allWordTexts.filter(function (t) { return t !== correct; }), seed + '-d4-' + idx).slice(0, 2);
+      var opts = U.shuffle(U.uniq([correct].concat(distract)), seed + '-o4-' + idx).slice(0, 3);
+      q({ phase: 4, type: 'fill', before: parts[0] || '', after: parts[1] || '', answer: correct, options: opts, words: opts, title: '选一个词填进句子' });
+    });
+
+    /* 题量按实际内容调整，目标约 30 题；过多时优先裁减阶段 2/3/4 的重复题 */
+    if (qs.length > REVIEW_TARGET + 6) {
+      var keep = [];
+      ['phase'].forEach(function () {});
+      var byPhase = { 1: [], 2: [], 3: [], 4: [] };
+      qs.forEach(function (x) { byPhase[x.phase].push(x); });
+      var order = [1, 4, 3, 2];
+      qs = [];
+      order.forEach(function (p) { byPhase[p].forEach(function (x) { if (qs.length < REVIEW_TARGET + 4) qs.push(x); }); });
+    }
+
+    return { weekKey: info.key, label: info.label, chars: info.chars, words: info.words.map(function (x) { return x.text; }), questions: qs, target: REVIEW_TARGET };
+  }
+
+  function ensureWeekend(d) {
+    d = d || new Date();
+    var s = st(), key = U.weekKey(d);
+    if (!s.weekends[key]) {
+      var built = buildReview(d);
+      s.weekends[key] = {
+        weekKey: key, label: built.label, questions: built.questions,
+        chars: built.chars, words: built.words, target: built.target,
+        answers: {}, index: 0, completedAt: '', rewardClaimed: false,
+        practiceRuns: 0, createdAt: U.now()
+      };
+      S.save();
+    }
+    return s.weekends[key];
+  }
+
+  function completeWeekend(key) {
+    var s = st(), rec = s.weekends[key];
+    if (!rec) return null;
+    var first = !rec.completedAt;
+    var stars = 0;
+    S.update(function (s) {
+      rec = s.weekends[key];
+      if (!rec.completedAt) {
+        rec.completedAt = U.now();
+        stars = 10;
+        if (!rec.rewardClaimed) { reward(s, stars, '完成 ' + key + ' 周末复习'); rec.rewardClaimed = true; }
+      }
+    });
+    return { first: first, stars: stars };
+  }
+
+  /* ---------- 历史故事：整集拆分为上下篇（每篇 14 页） */
+  function splitToN(pages, n) {
+    var segs = [];
+    pages.forEach(function (p) {
+      String(p.text || '').split(/(?<=[。！？!?；;])/).forEach(function (s) {
+        s = s.trim(); if (s) segs.push(s);
+      });
+    });
+    if (!segs.length) segs = ['（本页暂无正文）'];
+    // 句子不足时，按逗号/顿号再切；仍不足则按字数切
+    if (segs.length < n) {
+      var more = [];
+      segs.forEach(function (s) { s.split(/(?<=[，,、])/).forEach(function (x) { if (x.trim()) more.push(x.trim()); }); });
+      segs = more.length >= n ? more : segs;
+    }
+    if (segs.length < n) {
+      var expanded = [];
+      segs.forEach(function (s) {
+        var need = Math.max(1, Math.ceil(n / Math.max(1, segs.length)));
+        var size = Math.max(1, Math.ceil(Array.from(s).length / need));
+        var chars = Array.from(s);
+        for (var i = 0; i < chars.length; i += size) { var t = chars.slice(i, i + size).join(''); if (t) expanded.push(t); }
+      });
+      segs = expanded;
+    }
+    var out = [], per = Math.ceil(segs.length / n);
+    var imgs = pages.filter(function (p) { return p.image; });
+    for (var i = 0; i < n; i++) {
+      var text = segs.slice(i * per, (i + 1) * per).join('') || segs[Math.min(i, segs.length - 1)];
+      var src = pages[Math.min(pages.length - 1, Math.floor(i * pages.length / n))] || {};
+      var img = imgs.length ? imgs[i % imgs.length] : null;
+      out.push({
+        id: U.uid(), text: text,
+        image: img ? img.image : (src.image || ''),
+        scene: src.scene || 'history',
+        imageKind: (img ? img.image : src.image) ? 'provided' : 'generated',
+        caption: (img ? img.image : src.image) ? (img ? img.caption : src.caption) || '配图（用户提供）' : '示意图 · 原创绘制'
+      });
+    }
+    return out;
+  }
+
+  function splitWholePart(story, part) {
+    if (isPartRead(story, part)) return { ok: false, reason: '这一集已经读完，按规则保持原样，不强制拆篇' };
+    if (story.parts.length > 1 && part.pages.length < 2) return { ok: false, reason: '内容不足，无法拆篇' };
+    var pages = splitToN(part.pages, 28);
+    var upper = { id: U.uid(), episode: part.episode || story.title, title: '上篇', pages: pages.slice(0, 14) };
+    var lower = { id: U.uid(), episode: part.episode || story.title, title: '下篇', pages: pages.slice(14, 28) };
+    S.update(function (s) {
+      var t = s.stories.find(function (x) { return x.id === story.id; });
+      if (!t) return;
+      var i = t.parts.findIndex(function (p) { return p.id === part.id; });
+      if (i < 0) return;
+      t.parts.splice(i, 1, upper, lower);
+    });
+    return { ok: true, upper: upper, lower: lower };
+  }
+
+  BB.ops = {
+    LEVEL_STEP: LEVEL_STEP,
+    REVIEW_TARGET: REVIEW_TARGET,
+    stats: stats,
+    reward: reward,
+    addUnknown: addUnknown,
+    removeUnknown: removeUnknown,
+    ensureDay: ensureDay,
+    dayKey: dayKey,
+    setMark: setMark,
+    markItem: markItem,
+    setStep: setStep,
+    completeDay: completeDay,
+    recOf: recOf,
+    isPartRead: isPartRead,
+    isPartUnlocked: isPartUnlocked,
+    nextPart: nextPart,
+    completePart: completePart,
+    recommendFor: recommendFor,
+    weekInfo: weekInfo,
+    buildReview: buildReview,
+    ensureWeekend: ensureWeekend,
+    completeWeekend: completeWeekend,
+    splitWholePart: splitWholePart,
+    splitToN: splitToN
+  };
+})();

@@ -1,0 +1,12 @@
+# 复制为项目根目录的 Caddyfile，并把域名换成你自己的。
+# 公网域名（80/443 可达）会自动申请 Let's Encrypt 证书。
+beibei.example.com {
+    reverse_proxy beibei:8787
+}
+
+# 纯内网、无公网域名时改用下面这种写法（自签证书，浏览器需手动信任，
+# 否则 Service Worker 无法注册，PWA 离线不可用；普通在线使用不受影响）：
+# 192.168.1.10 {
+#     tls internal
+#     reverse_proxy beibei:8787
+# }

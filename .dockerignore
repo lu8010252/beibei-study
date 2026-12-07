@@ -1,0 +1,14 @@
+.git
+.gitignore
+.workbuddy
+/_smoke
+/data
+/tools/data
+/Caddyfile
+**/__pycache__
+**/*.pyc
+/_preview.html
+/_diag.html
+/_shot.html
+!assets/js/data/
+!assets/js/data/**

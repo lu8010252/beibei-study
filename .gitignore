@@ -1,0 +1,10 @@
+/data/
+/tools/data/
+/Caddyfile
+__pycache__/
+*.pyc
+/_smoke/
+/.workbuddy/
+/_preview.html
+/_diag.html
+/_shot.html

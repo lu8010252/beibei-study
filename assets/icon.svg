@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="贝贝学习中心图标">
+  <defs><clipPath id="round"><rect x="66" y="76" width="380" height="380" rx="88"/></clipPath></defs>
+  <rect width="512" height="512" fill="#f6f3ea"/>
+  <rect x="66" y="76" width="380" height="380" rx="88" fill="#2f8f83"/>
+  <rect x="66" y="408" width="380" height="48" fill="#206e65" clip-path="url(#round)"/>
+  <rect x="97" y="107" width="61" height="61" rx="8" fill="#77b7ad"/>
+  <circle cx="197" cy="233" r="43" fill="#ffffff"/>
+  <circle cx="315" cy="233" r="43" fill="#ffffff"/>
+  <circle cx="203" cy="233" r="20" fill="#2c2b35"/>
+  <circle cx="321" cy="233" r="20" fill="#2c2b35"/>
+  <path d="M175 300 a81 81 0 0 0 162 0" fill="none" stroke="#2c2b35" stroke-width="15" stroke-linecap="round"/>
+  <path d="M399 78 l44 44 -44 44 -44 -44 z" fill="#ffc947"/>
+</svg>

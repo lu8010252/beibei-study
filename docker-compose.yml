@@ -1,0 +1,40 @@
+# 部署：docker compose up -d
+# 访问：http://<服务器IP>:8787/
+# 家庭配对码（强烈建议设置）：BB_PAIR_CODE=123456 docker compose up -d
+services:
+  beibei:
+    build: .
+    image: beibei-study:latest
+    container_name: beibei-study
+    restart: unless-stopped
+    ports:
+      - "${BB_PORT:-8787}:8787"
+    environment:
+      PORT: "8787"
+      BB_DATA_DIR: "/app/data"
+      BB_SITE_ROOT: "/app/site"
+      BB_PAIR_CODE: "${BB_PAIR_CODE:-}"
+    volumes:
+      - ./data:/app/data
+
+  # 可选：需要 HTTPS 时启用（PWA「添加到主屏幕 / 离线缓存」要求 HTTPS）
+  # 先把 tools/Caddyfile.example 复制为项目根目录的 Caddyfile 并改成你的域名，
+  # 再执行：docker compose --profile https up -d
+  # 公网域名 + 80/443 可达时 Caddy 会自动申请证书；纯内网可用 tls internal（自签）。
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - beibei
+
+volumes:
+  caddy_data:
+  caddy_config:
