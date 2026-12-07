@@ -1,0 +1,122 @@
+# 贝贝学习中心 · 服务器 Docker 镜像自动出包
+#
+# 为什么需要它：服务器要 7x24 常驻，正式部署只走 Docker 容器。
+# 但服务器不一定能拉到 docker.io 基础镜像 / ghcr.io 镜像，也不适合现场编译。
+# 因此在 CI 里把镜像构建好，导出成可直接 docker load 的 tar 包发布，
+# 服务器上不需要源码、不需要 Python、不需要联网拉任何基础镜像。
+#
+# 产物：
+#   - Release 固定条目 image-latest / beibei-study-image.tar.gz（下载链接长期不变）
+#   - Actions Artifacts 同名文件
+#   - 可选：ghcr.io/lu8010252/beibei-study:latest（包默认 private，需在 Packages 页面改 Public）
+
+name: 构建 Docker 镜像
+
+on:
+  workflow_dispatch:
+
+  push:
+    branches: [main]
+    paths:
+      - 'Dockerfile'
+      - 'docker-compose.yml'
+      - 'docker-compose.build.yml'
+      - 'tools/**'
+      - 'assets/**'
+      - 'index.html'
+      - 'manifest.webmanifest'
+      - 'sw.js'
+      - '.github/workflows/docker-image.yml'
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v5
+
+      # 只用 runner 自带的 docker，不引入任何第三方 action（避免 Node 版本兼容问题）
+      - name: 构建镜像并冒烟自检
+        run: |
+          set -e
+          docker build -t beibei-study:latest -t ghcr.io/lu8010252/beibei-study:latest .
+          docker images beibei-study:latest
+          echo "=== 容器内启动并验证 /api/health 与首页 ==="
+          docker run -d --name bb-check -p 18787:8787 -e BB_PAIR_CODE=123456 beibei-study:latest
+          OK=0
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:18787/api/health > /tmp/health.json 2>/dev/null; then OK=1; break; fi
+            sleep 1
+          done
+          if [ "$OK" != 1 ]; then
+            echo "::error::容器启动后 /api/health 未就绪"
+            docker logs bb-check || true
+            docker rm -f bb-check || true
+            exit 1
+          fi
+          cat /tmp/health.json
+          curl -fsS http://127.0.0.1:18787/ > /dev/null && echo "首页可访问"
+          docker rm -f bb-check
+
+      - name: 导出可直接导入的镜像包
+        run: |
+          docker save beibei-study:latest | gzip -9 > beibei-study-image.tar.gz
+          ls -lh beibei-study-image.tar.gz
+          echo "导入命令：docker load -i beibei-study-image.tar.gz"
+
+      - name: 上传镜像包到 Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: beibei-study-docker-image
+          path: beibei-study-image.tar.gz
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: 可选：推送到 GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin; then
+            docker push ghcr.io/lu8010252/beibei-study:latest \
+              || echo "::warning::GHCR 推送失败，镜像 tar 包仍然可用"
+          else
+            echo "::warning::GHCR 登录失败，跳过；镜像 tar 包仍然可用"
+          fi
+
+      - name: 发布到固定 Release（下载链接长期不变）
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="image-latest"
+          printf '%s\n' \
+            '贝贝学习中心 · 服务器 Docker 镜像（linux/amd64）' \
+            '' \
+            '【1】下载 beibei-study-image.tar.gz 传到服务器，导入镜像：' \
+            '    docker load -i beibei-study-image.tar.gz' \
+            '    docker images | grep beibei-study' \
+            '' \
+            '【2】启动容器（7x24 常驻，随 Docker 开机自启）：' \
+            '    BB_PAIR_CODE="123456" docker compose up -d' \
+            '或一条命令：' \
+            '    docker run -d --name beibei-study --restart unless-stopped \' \
+            '      -p 8787:8787 -v "$PWD/data:/app/data" \' \
+            '      -e BB_PAIR_CODE=123456 beibei-study:latest' \
+            '' \
+            '所有设备（电脑 / 手机 / 投影 APK）打开 http://服务器IP:8787/。' \
+            '镜像已内置站点与同步服务，运行时不需要源码、不需要 Python、不需要联网拉基础镜像。' \
+            '' \
+            'ARM 架构服务器请用源码本地构建：docker compose -f docker-compose.build.yml up -d --build' \
+            > notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" beibei-study-image.tar.gz --clobber
+          else
+            gh release create "$TAG" beibei-study-image.tar.gz \
+              --title "服务器 Docker 镜像（最新）" \
+              --notes-file notes.md --target "$GITHUB_SHA"
+          fi

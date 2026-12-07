@@ -477,9 +477,10 @@
 
       '<div class="card"><div class="eyebrow">服务器部署（Docker）</div>' +
         '<div class="notice" style="line-height:2">' +
-          '在你的服务器上，把本项目目录放好后执行：<br>' +
-          '<code>docker compose up -d</code><br>' +
-          '建议先设家庭配对码：<code>BB_PAIR_CODE="123456" docker compose up -d</code><br>' +
+          '服务器 7×24 常驻请用 Docker 容器（<code>restart: unless-stopped</code>，随 Docker 开机自启）：<br>' +
+          '① 在 Releases 下载 <code>beibei-study-image.tar.gz</code> 传到服务器，<code>docker load -i beibei-study-image.tar.gz</code> 导入现成镜像（不用构建、不用拉基础镜像）<br>' +
+          '② 放好 <code>docker-compose.yml</code> 后执行：<code>BB_PAIR_CODE="123456" docker compose up -d</code><br>' +
+          '也可以一条命令：<code>docker run -d --restart unless-stopped -p 8787:8787 -v ./data:/app/data -e BB_PAIR_CODE=123456 beibei-study:latest</code><br>' +
           '默认端口 <code>8787</code>（可用 <code>BB_PORT=9000</code> 改）；进度存在挂载的 <code>./data/state.json</code>，容器重建不丢。<br>' +
           '健康检查：<code>/api/health</code>；状态接口：<code>/api/state</code>。<br>' +
           '同一地址打开 = 同一份进度；不跑服务时（例如 GitHub Pages）站点自动退回本机存储。' +

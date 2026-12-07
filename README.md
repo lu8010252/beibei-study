@@ -6,23 +6,43 @@
 
 ---
 
-## 一、快速开始（推荐：自己的服务器 + Docker）
+## 一、快速开始（服务器 Docker，7×24 常驻）
 
-所有设备访问**同一个地址**，进度自动合并同步。
+**正式部署只走 Docker 容器**：容器 `restart: unless-stopped`，随服务器上的 Docker 服务开机自启、长期常驻；不需要电脑一直开着，服务器上也不需要装 Python、不需要放源码、不需要现场构建镜像。所有设备（电脑 / 手机 / 平板 / 投影 APK）访问**同一个地址**，进度自动合并同步。
+
+### 1. 拿到现成镜像（不用自己构建）
+
+GitHub Actions 会自动构建好镜像，发布到仓库 Releases 的固定条目 **「服务器 Docker 镜像（最新）」**（tag `image-latest`），下载链接长期不变：
 
 ```bash
-# 1. 拿到代码
-git clone https://github.com/lu8010252/beibei-study.git
-cd beibei-study
+# 在 Releases 下载 beibei-study-image.tar.gz，传到服务器后执行
+docker load -i beibei-study-image.tar.gz
+docker images | grep beibei-study      # 应看到 beibei-study:latest
+```
 
-# 2. 启动（默认端口 8787）
-docker compose up -d
+这一步**不从 docker.io / ghcr.io 拉任何镜像**，国内网络或离线服务器也能用。备用方式：
 
-# 3. 建议设一个家庭配对码，防止同网段其它设备误连
+- **Actions 现出一次**：Actions →「构建 Docker 镜像」→ Run workflow，产物在 Artifacts 里同名 tar 包；
+- **GHCR**：CI 也会推 `ghcr.io/lu8010252/beibei-study:latest`，但 GitHub 包**首次默认 private**，需在仓库 Packages 页面把可见性改成 Public（一次性）才能匿名 `docker pull`；
+- **ARM 架构服务器 / 想自己编译**：`docker compose -f docker-compose.build.yml up -d --build`（需要能拉 `python:3.13-alpine`）。
+
+### 2. 启动容器
+
+把仓库里的 `docker-compose.yml` 放到服务器一个空目录，然后：
+
+```bash
 BB_PAIR_CODE="123456" docker compose up -d
 ```
 
-然后浏览器打开 `http://服务器IP:8787/`。
+或者不用 compose，一条命令：
+
+```bash
+docker run -d --name beibei-study --restart unless-stopped \
+  -p 8787:8787 -v "$PWD/data:/app/data" \
+  -e BB_PAIR_CODE="123456" beibei-study:latest
+```
+
+浏览器打开 `http://服务器IP:8787/`。查看状态用 `docker compose ps` / `docker logs beibei-study`；升级时重新 load 新镜像后 `docker compose up -d` 会重建容器，挂载卷里的进度不丢。
 
 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -30,6 +50,10 @@ BB_PAIR_CODE="123456" docker compose up -d
 | `BB_PAIR_CODE` | 空 | 家庭配对码；设了之后新设备需输入一次 |
 
 进度保存在挂载卷 `./data/state.json`，容器重建不丢，每次覆盖前自动留备份。健康检查 `GET /api/health`，状态接口 `GET/POST /api/state`，配对码短链 `GET /p/123456`。
+
+> 排障时可在电脑上临时执行 `python tools/sync_server.py`（纯标准库）验证页面，但它依赖手动保持进程，**不适合 7×24 运行**；正式使用一律用上面的 Docker 容器。
+
+> **APK 构建和 Docker 镜像是两回事**：APK 由 GitHub Actions 在云端用 JDK 21 + Android SDK 编译，本机不需要 Docker、也不需要 Android 环境；服务器上的 Docker 容器只负责跑网站与进度同步服务，供所有设备（含 APK）访问。
 
 > **配对码是纯字符串比较，三处写法不要混：**
 >
@@ -62,7 +86,7 @@ BB_PAIR_CODE="123456" docker compose up -d
 
 ### 拿 APK 的两种方式
 
-1. **GitHub Actions 出包（不用装 Android Studio）**：进入仓库 Actions → 「构建投影 APK」→ Run workflow。
+1. **GitHub Actions 出包（不用装 Android Studio、本机无需 Android SDK）**：进入仓库 Actions → 「构建投影 APK」→ Run workflow。出包在云端完成，跟服务器上的 Docker 容器互不影响。
    - 可选填 `server_url`（如 `http://192.168.1.10:8787`），装到投影上首次打开就直接进学习页，省得用遥控器打字；
    - 可选填 `release_tag`（如 `v1.0.0`）同时发布到 Release；
    - 构建完成后在 Artifacts 下载 `beibei-study-v1.0.0-release.apk`。

@@ -5,7 +5,7 @@
 # 遥控器按键、中文 TTS、全屏与明文局域网访问，比在投影上折腾浏览器更稳。
 #
 # 本工作流只做构建，不上传任何数据、不接入第三方服务；APK 里不含站点源码，
-# 运行时从家里自己的 Docker 服务器加载网页。
+# 运行时从家里自己的 服务器加载网页。
 
 name: 构建投影 APK
 
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       server_url:
-        description: '预置家里 Docker 服务器地址（如 http://192.168.1.10:8787）。留空则装到投影后用遥控器填一次'
+        description: '预置家里 服务器地址（如 http://192.168.1.10:8787）。留空则装到投影后用遥控器填一次'
         required: false
         type: string
         default: ''
@@ -44,23 +44,25 @@ jobs:
 
     steps:
       - name: 检出源码
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: 准备 JDK 21（AGP 8.13 要求 JDK 17+）
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: 准备 Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: 接受许可并安装编译所需组件
+      # ubuntu-latest 镜像已预装 Android SDK（ANDROID_HOME=/usr/local/lib/android/sdk），
+      # 内含 android-35 平台与 build-tools 35.0.0，无需下载、无需接受许可。
+      # 原用的 android-actions/setup-android@v3 是 Node 20 action，被 runner 强制
+      # 升级到 Node 24 后直接崩溃（前 3 次构建全挂在第 4 步），因此整个移除。
+      - name: 校验 Android SDK 组件（runner 预装，免下载）
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "platform-tools" > /dev/null
-          echo "已安装："
-          sdkmanager --list_installed | grep -E 'platforms;android-35|build-tools;35' || true
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          test -d "$ANDROID_HOME/platforms/android-35" || { echo "::error::缺少 platforms/android-35"; exit 1; }
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" || { echo "::error::缺少 build-tools/35.0.0/apksigner"; exit 1; }
+          echo "已就绪：android-35 + build-tools 35.0.0（无需联网安装）"
 
       - name: 缓存 Gradle 依赖
         uses: actions/cache@v4
@@ -85,9 +87,11 @@ jobs:
           # 用环境变量传值，避免把工作流输入直接拼进 shell 造成注入
           BB_URL: ${{ inputs.server_url }}
         run: |
+          set -o pipefail
           chmod +x gradlew
           # 幂等保险：即便 gradlew 被某次 Windows 提交带成 CRLF，也先规整成 LF
           sed -i 's/\r$//' gradlew
+          GRADLE_LOG="$RUNNER_TEMP/gradle.log"
           if [ -n "$BB_URL" ]; then
             case "$BB_URL" in
               http://*|https://*) ;;
@@ -98,11 +102,30 @@ jobs:
               exit 1
             fi
             echo "预置服务器地址：$BB_URL"
-            ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace -PbbServerUrl="$BB_URL"
+            ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace -PbbServerUrl="$BB_URL" 2>&1 | tee "$GRADLE_LOG"
           else
             echo "未预置地址：APK 首次启动会进入「连接服务器」配置页"
-            ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
+            ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace 2>&1 | tee "$GRADLE_LOG"
           fi
+
+      # 公开仓库的日志下载需要管理员权限，失败时把关键报错写成 check-run
+      # annotation（可匿名读取），这样远程也能定位 Gradle 的真实错误。
+      - name: 失败诊断（把关键报错写成 annotation）
+        if: failure()
+        run: |
+          LOG="$RUNNER_TEMP/gradle.log"
+          if [ ! -f "$LOG" ]; then
+            echo "::error::未产生 Gradle 日志，失败发生在编译之前，请检查前面各步骤"
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            exit 0
+          fi
+          echo "===== Gradle 日志末尾 60 行 ====="
+          tail -n 60 "$LOG"
+          echo "===== 关键错误行（同步写入 annotation）====="
+          grep -iE 'FAILURE:|What went wrong|error:|Could not|Unsupported|not found|Exception|failed' "$LOG" \
+            | tail -n 12 | while IFS= read -r line; do
+                printf '::error::%s\n' "$(printf '%s' "$line" | cut -c1-280)"
+              done
 
       - name: 整理产物
         run: |
@@ -143,7 +166,7 @@ jobs:
             echo '- **release**：推荐安装，已用仓库内固定调试签名签名，可直接安装与覆盖升级。'
             echo '- **debug**：同上，另开启 WebView 调试，排查白屏时可用。'
             echo ''
-            echo '安装后首次打开填一次家里 Docker 服务器地址（`http://服务器IP:8787`），'
+            echo '安装后首次打开填一次家里 服务器地址（`http://服务器IP:8787`），'
             echo '之后遥控器方向键 + 确定键即可使用；菜单键 / 长按返回键可回到地址设置页。'
             echo ''
             echo '> 这是家庭自用的调试签名包，请勿用于应用商店或对外分发。'

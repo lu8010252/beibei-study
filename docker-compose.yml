@@ -1,9 +1,14 @@
-# 部署：docker compose up -d
+# 部署（正式方式）：服务器 7x24 常驻 Docker 容器
+# 前置：从仓库 Releases 的「服务器 Docker 镜像（最新）」下载
+#       beibei-study-image.tar.gz 传到服务器，执行 docker load -i beibei-study-image.tar.gz
 # 访问：http://<服务器IP>:8787/
-# 家庭配对码（强烈建议设置）：BB_PAIR_CODE="123456" docker compose up -d
+# 启动：BB_PAIR_CODE="123456" docker compose up -d
+#
+# 这里只使用已经 load 到本地的镜像：不联网 pull、不在服务器上构建、不需要源码。
+# restart: unless-stopped 让容器随 Docker 服务开机自启，长期常驻。
 services:
   beibei:
-    build: .
+    # 镜像已由 docker load 导入本机；本地已有镜像时 Compose 不会去联网 pull
     image: beibei-study:latest
     container_name: beibei-study
     restart: unless-stopped

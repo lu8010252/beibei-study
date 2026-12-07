@@ -1,0 +1,18 @@
+# 可选：从源码本地构建镜像（服务器能访问 docker.io 时，或 ARM 架构服务器）
+# 用法：BB_PAIR_CODE="123456" docker compose -f docker-compose.build.yml up -d --build
+# 主部署请用 docker-compose.yml + 现成镜像包，不要在服务器上现场构建。
+services:
+  beibei:
+    build: .
+    image: beibei-study:latest
+    container_name: beibei-study
+    restart: unless-stopped
+    ports:
+      - "${BB_PORT:-8787}:8787"
+    environment:
+      PORT: "8787"
+      BB_DATA_DIR: "/app/data"
+      BB_SITE_ROOT: "/app/site"
+      BB_PAIR_CODE: "${BB_PAIR_CODE:-}"
+    volumes:
+      - ./data:/app/data
