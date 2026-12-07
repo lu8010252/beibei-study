@@ -84,13 +84,14 @@ docker run -d --name beibei-study --restart unless-stopped \
 
 站点侧已经做了兼容层（`assets/css/legacy.css` + `assets/js/core/compat.js`），APK 侧再补齐**原生遥控器按键转发**与**原生中文 TTS**。详见 [`android/README.md`](android/README.md)。
 
-### 拿 APK 的两种方式
+### 拿 APK 的三种方式
 
-1. **GitHub Actions 出包（不用装 Android Studio、本机无需 Android SDK）**：进入仓库 Actions → 「构建投影 APK」→ Run workflow。出包在云端完成，跟服务器上的 Docker 容器互不影响。
+1. **直接下载现成包（最省事，推荐）**：仓库 Releases → `v1.0.0` → `beibei-study-v1.0.0-release.apk`，公开可下载、不用登录。该版本已于 2026-12-07 由 CI 实测构建成功（debug 28 KB / release 25 KB，纯 Framework 零依赖所以体积很小），并核对过包含 `classes.dex`、`AndroidManifest.xml`、配置页与诊断页。以后打 `v*` 标签会自动重新出包并发布。
+2. **GitHub Actions 现出一次**：进入仓库 Actions → 「构建投影 APK」→ Run workflow。出包在云端完成，跟服务器上的 Docker 容器互不影响。
    - 可选填 `server_url`（如 `http://192.168.1.10:8787`），装到投影上首次打开就直接进学习页，省得用遥控器打字；
    - 可选填 `release_tag`（如 `v1.0.0`）同时发布到 Release；
-   - 构建完成后在 Artifacts 下载 `beibei-study-v1.0.0-release.apk`。
-2. **本地构建**：装 JDK 21 + Android SDK 35，进 `android/` 执行 `./gradlew assembleRelease`，产物在 `android/app/build/outputs/apk/release/`。
+   - 构建完成后在 Artifacts 下载 `beibei-study-v1.0.0-release.apk`（Artifacts 需登录 GitHub）。
+3. **本地构建**：装 JDK 21 + Android SDK 35，进 `android/` 执行 `./gradlew assembleRelease`，产物在 `android/app/build/outputs/apk/release/`。
 
 把 APK 拷到 U 盘插到投影上（或用 adb）安装即可。首次打开填一次服务器地址，之后遥控器 **↑↓←→ 选择、确定进入、返回回上一页**；**菜单键 / 长按返回键**回到地址设置页。
 
@@ -172,5 +173,5 @@ beibei-learning-center/
 
 ## 七、验证情况
 
-- 前端：jsdom 冒烟 60 + 47 + 69 项、Python 服务端端到端 20 项，共 **196 项全通过、零运行时错误**；无头 Chrome 桌面 / 500px 窄屏 / 同步页 / 学科占位页截图验收无裁切。
-- Android：CI 中由 JDK 21 + Android SDK 35 实际编译出包；本地无 Android SDK，故本地只做静态交叉引用校验与 JS/HTML 语法检查。
+- 前端：jsdom 冒烟 60 + 47 + 69、配置页遥控器交互 33、Android 交叉引用 107、配对码字符串实验 7、Python 服务端端到端 20，共 **343 项全通过、零运行时错误**；无头 Chrome 桌面 / 500px 窄屏 / 同步页 / 学科占位页截图验收无裁切。
+- Android / Docker：CI 实测（2026-12-07，commit `216ae6a`）「构建投影 APK」与「构建 Docker 镜像」两条工作流**均 success**；APK 发布在 Release `v1.0.0`，服务器镜像包发布在 Release `image-latest`（16.5 MB，CI 内已做容器启动 + `/api/health` 冒烟自检）。本机无 Android SDK / Docker，故本地只做静态交叉引用与 JS/HTML 语法校验。
