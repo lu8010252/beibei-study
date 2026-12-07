@@ -169,6 +169,7 @@ beibei-learning-center/
 ├── tools/sync_server.py      静态托管 + 版本化状态接口（仅 Python 标准库）
 ├── tools/make_icons.py       PWA PNG 图标生成（Docker 构建时）
 ├── tools/make_android_assets.py  TV banner / launcher 图标生成
+├── tools/check_image_tar.py    镜像包架构校验（CI 内运行，纯标准库）
 ├── Dockerfile / docker-compose.yml / tools/Caddyfile.example
 ├── android/                  投影 WebView 壳工程（见 android/README.md）
 ├── .github/workflows/android-apk.yml    APK 自动出包
@@ -189,5 +190,8 @@ beibei-learning-center/
 
 ## 七、验证情况
 
-- 前端：jsdom 冒烟 60 + 47 + 69、配置页遥控器交互 33、Android 交叉引用 107、配对码字符串实验 7、Python 服务端端到端 20，共 **343 项全通过、零运行时错误**；无头 Chrome 桌面 / 500px 窄屏 / 同步页 / 学科占位页截图验收无裁切。
-- Android / Docker：CI 实测（2026-12-07，commit `216ae6a`）「构建投影 APK」与「构建 Docker 镜像」两条工作流**均 success**；APK 发布在 Release `v1.0.0`，服务器镜像包发布在 Release `image-latest`（16.5 MB，CI 内已做容器启动 + `/api/health` 冒烟自检）。本机无 Android SDK / Docker，故本地只做静态交叉引用与 JS/HTML 语法校验。
+- 前端：jsdom 冒烟 60 + 47 + 69、配置页遥控器交互 33、Android / 镜像工作流交叉引用 123、配对码字符串实验 7、Python 服务端端到端 20，共 **359 项全通过、零运行时错误**；无头 Chrome 桌面 / 500px 窄屏 / 同步页 / 学科占位页截图验收无裁切。
+- Android / Docker：CI 实测（2026-12-07）「构建投影 APK」与「构建 Docker 镜像」两条工作流**均 success**。
+  - APK 发布在 Release `v1.0.0`（debug / release 各一个，已核对含 `classes.dex`、`AndroidManifest.xml`、配置页与 v2 签名）。
+  - 镜像在 commit `4aa460a` 的 CI 中经 **QEMU + buildx** 分别构建 `linux/amd64` 与 `linux/arm64`，各做 `/api/health` 冒烟自检，并用 `tools/check_image_tar.py` 解析两个完整包内的 `manifest.json` / config，确证架构、`RepoTags=beibei-study:latest`、镜像层与启动命令，全部通过。两个包同时发布在 `v1.0.0` 与 `image-latest`（amd64 16.5 MB / arm64 49.9 MB），旧的单架构包名已清理。
+  - 本机无 Android SDK / Docker，且本地代理对大于 10 MB 的 Release 资产限速，故本地只做静态交叉引用、JS/HTML 语法与 Release 资产清单校验；镜像架构以 CI 内对完整包的校验为准。
