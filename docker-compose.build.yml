@@ -1,6 +1,7 @@
-# 可选：从源码本地构建镜像（服务器能访问 docker.io 时，或 ARM 架构服务器）
+# 可选：从源码本地构建镜像（服务器能访问 docker.io 时，或想自己改 Dockerfile）
 # 用法：BB_PAIR_CODE="123456" docker compose -f docker-compose.build.yml up -d --build
 # 主部署请用 docker-compose.yml + 现成镜像包，不要在服务器上现场构建。
+# 注意：amd64 与 arm64 的现成镜像包都已在 Releases 提供，ARM 服务器无需本地构建。
 services:
   beibei:
     build: .

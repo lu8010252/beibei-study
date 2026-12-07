@@ -1,6 +1,9 @@
 # 部署（正式方式）：服务器 7x24 常驻 Docker 容器
-# 前置：从仓库 Releases 的「服务器 Docker 镜像（最新）」下载
-#       beibei-study-image.tar.gz 传到服务器，执行 docker load -i beibei-study-image.tar.gz
+# 前置：先在服务器执行 uname -m 选架构，再从仓库 Releases 下载对应镜像包
+#       x86_64 / amd64  -> beibei-study-image-amd64.tar.gz
+#       aarch64 / arm64 -> beibei-study-image-arm64.tar.gz
+#       传到服务器后执行 docker load -i <对应的包>
+#       （两个包导入后的镜像名都是 beibei-study:latest，任选其一即可）
 # 访问：http://<服务器IP>:8787/
 # 启动：BB_PAIR_CODE="123456" docker compose up -d
 #

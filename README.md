@@ -10,21 +10,36 @@
 
 **正式部署只走 Docker 容器**：容器 `restart: unless-stopped`，随服务器上的 Docker 服务开机自启、长期常驻；不需要电脑一直开着，服务器上也不需要装 Python、不需要放源码、不需要现场构建镜像。所有设备（电脑 / 手机 / 平板 / 投影 APK）访问**同一个地址**，进度自动合并同步。
 
-### 1. 拿到现成镜像（不用自己构建）
+### 1. 拿到现成镜像（amd64 / arm64 双架构，不用自己构建）
 
-GitHub Actions 会自动构建好镜像，发布到仓库 Releases 的固定条目 **「服务器 Docker 镜像（最新）」**（tag `image-latest`），下载链接长期不变：
+GitHub Actions 会同时构建 **amd64 与 arm64** 两种架构，分别导出成可直接 `docker load` 的镜像包。**先按服务器架构选包**：
+
+| 服务器 `uname -m` | 下载文件 | 典型设备 |
+| --- | --- | --- |
+| `x86_64` / `amd64` | `beibei-study-image-amd64.tar.gz` | 旧电脑、x86 迷你主机、x86 NAS |
+| `aarch64` / `arm64` | `beibei-study-image-arm64.tar.gz` | 树莓派 4/5、ARM NAS、ARM 软路由 |
+
+**两个下载入口（内容相同，任选一个）**：
+
+- **`v1.0.0` Release**：和投影 APK 放在同一个页面，一次把 APK + 两个镜像包都下齐；
+- **`image-latest` Release**：固定条目、链接长期不变，以后重建镜像仍是这个地址。
 
 ```bash
-# 在 Releases 下载 beibei-study-image.tar.gz，传到服务器后执行
-docker load -i beibei-study-image.tar.gz
-docker images | grep beibei-study      # 应看到 beibei-study:latest
+# 先在服务器上看架构
+uname -m
+
+# 下载对应包传到服务器后导入（两个包导入后的镜像名都是 beibei-study:latest）
+docker load -i beibei-study-image-amd64.tar.gz     # arm64 机器换成 -arm64 那个
+docker images | grep beibei-study
 ```
+
+> 下错架构启动容器会报 `exec format error`，重新 `docker load` 另一个包即可。两个包**不要同时导入**（后导入的会覆盖前一个的 tag）。
 
 这一步**不从 docker.io / ghcr.io 拉任何镜像**，国内网络或离线服务器也能用。备用方式：
 
-- **Actions 现出一次**：Actions →「构建 Docker 镜像」→ Run workflow，产物在 Artifacts 里同名 tar 包；
-- **GHCR**：CI 也会推 `ghcr.io/lu8010252/beibei-study:latest`，但 GitHub 包**首次默认 private**，需在仓库 Packages 页面把可见性改成 Public（一次性）才能匿名 `docker pull`；
-- **ARM 架构服务器 / 想自己编译**：`docker compose -f docker-compose.build.yml up -d --build`（需要能拉 `python:3.13-alpine`）。
+- **Actions 现出一次**：Actions →「构建 Docker 镜像」→ Run workflow，产物在 Artifacts 里两个 tar 包；
+- **GHCR**：CI 也会推 `ghcr.io/lu8010252/beibei-study:latest` 的**多架构 manifest**（`docker pull` 自动选架构），但 GitHub 包**首次默认 private**，需在仓库 Packages 页面把可见性改成 Public（一次性）才能匿名拉取；
+- **想自己编译**：`docker compose -f docker-compose.build.yml up -d --build`（需要能拉 `python:3.13-alpine`；ARM 服务器已有现成镜像包，不必本地构建）。
 
 ### 2. 启动容器
 
@@ -86,7 +101,7 @@ docker run -d --name beibei-study --restart unless-stopped \
 
 ### 拿 APK 的三种方式
 
-1. **直接下载现成包（最省事，推荐）**：仓库 Releases → `v1.0.0` → `beibei-study-v1.0.0-release.apk`，公开可下载、不用登录。该版本已于 2026-12-07 由 CI 实测构建成功（debug 28 KB / release 25 KB，纯 Framework 零依赖所以体积很小），并核对过包含 `classes.dex`、`AndroidManifest.xml`、配置页与诊断页。以后打 `v*` 标签会自动重新出包并发布。
+1. **直接下载现成包（最省事，推荐）**：仓库 Releases → `v1.0.0` → `beibei-study-v1.0.0-release.apk`，公开可下载、不用登录；**同一个 Release 页面里还有 `amd64` / `arm64` 两个服务器 Docker 镜像包**，一次下齐。该版本已于 2026-12-07 由 CI 实测构建成功（debug 28 KB / release 25 KB，纯 Framework 零依赖所以体积很小），并核对过包含 `classes.dex`、`AndroidManifest.xml`、配置页与诊断页。以后打 `v*` 标签会自动重新出包并发布。
 2. **GitHub Actions 现出一次**：进入仓库 Actions → 「构建投影 APK」→ Run workflow。出包在云端完成，跟服务器上的 Docker 容器互不影响。
    - 可选填 `server_url`（如 `http://192.168.1.10:8787`），装到投影上首次打开就直接进学习页，省得用遥控器打字；
    - 可选填 `release_tag`（如 `v1.0.0`）同时发布到 Release；
@@ -156,7 +171,8 @@ beibei-learning-center/
 ├── tools/make_android_assets.py  TV banner / launcher 图标生成
 ├── Dockerfile / docker-compose.yml / tools/Caddyfile.example
 ├── android/                  投影 WebView 壳工程（见 android/README.md）
-└── .github/workflows/android-apk.yml   APK 自动出包
+├── .github/workflows/android-apk.yml    APK 自动出包
+└── .github/workflows/docker-image.yml   amd64 + arm64 镜像自动出包
 ```
 
 ---

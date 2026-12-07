@@ -478,7 +478,7 @@
       '<div class="card"><div class="eyebrow">服务器部署（Docker）</div>' +
         '<div class="notice" style="line-height:2">' +
           '服务器 7×24 常驻请用 Docker 容器（<code>restart: unless-stopped</code>，随 Docker 开机自启）：<br>' +
-          '① 在 Releases 下载 <code>beibei-study-image.tar.gz</code> 传到服务器，<code>docker load -i beibei-study-image.tar.gz</code> 导入现成镜像（不用构建、不用拉基础镜像）<br>' +
+          '① 服务器先执行 <code>uname -m</code> 选架构：<code>x86_64</code> 下 <code>beibei-study-image-amd64.tar.gz</code>，<code>aarch64 / arm64</code> 下 <code>beibei-study-image-arm64.tar.gz</code>（<code>v1.0.0</code> 和 <code>image-latest</code> 两个 Release 都有，<code>v1.0.0</code> 与 APK 同页）；<code>docker load -i 对应包名</code> 导入现成镜像，两个包的镜像名都是 <code>beibei-study:latest</code>，不用构建、不用拉基础镜像，下错架构会报 <code>exec format error</code><br>' +
           '② 放好 <code>docker-compose.yml</code> 后执行：<code>BB_PAIR_CODE="123456" docker compose up -d</code><br>' +
           '也可以一条命令：<code>docker run -d --restart unless-stopped -p 8787:8787 -v ./data:/app/data -e BB_PAIR_CODE=123456 beibei-study:latest</code><br>' +
           '默认端口 <code>8787</code>（可用 <code>BB_PORT=9000</code> 改）；进度存在挂载的 <code>./data/state.json</code>，容器重建不丢。<br>' +

@@ -1,14 +1,18 @@
-# 贝贝学习中心 · 服务器 Docker 镜像自动出包
+# 贝贝学习中心 · 服务器 Docker 镜像自动出包（amd64 + arm64 双架构）
 #
 # 为什么需要它：服务器要 7x24 常驻，正式部署只走 Docker 容器。
 # 但服务器不一定能拉到 docker.io 基础镜像 / ghcr.io 镜像，也不适合现场编译。
-# 因此在 CI 里把镜像构建好，导出成可直接 docker load 的 tar 包发布，
+# 因此在 CI 里把两种架构的镜像都构建好，分别导出成可直接 docker load 的 tar 包发布。
 # 服务器上不需要源码、不需要 Python、不需要联网拉任何基础镜像。
 #
-# 产物：
-#   - Release 固定条目 image-latest / beibei-study-image.tar.gz（下载链接长期不变）
-#   - Actions Artifacts 同名文件
-#   - 可选：ghcr.io/lu8010252/beibei-study:latest（包默认 private，需在 Packages 页面改 Public）
+# 产物（两个包导入后镜像名都是 beibei-study:latest，按机器架构任选其一）：
+#   - beibei-study-image-amd64.tar.gz   x86_64 / amd64（普通 PC、x86 迷你主机、x86 NAS）
+#   - beibei-study-image-arm64.tar.gz   aarch64 / arm64（树莓派 4/5、ARM NAS、ARM 软路由）
+# 发布位置：
+#   - Release 固定条目 image-latest（下载链接长期不变）
+#   - Release v1.0.0（和 APK 放在一起，避免只点开 APK Release 时看不到镜像）
+#   - Actions Artifacts
+#   - 可选：ghcr.io 多架构 manifest（包默认 private，需在 Packages 页面改 Public）
 
 name: 构建 Docker 镜像
 
@@ -35,73 +39,150 @@ permissions:
 jobs:
   image:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
 
     steps:
       - name: 检出源码
         uses: actions/checkout@v5
 
-      # 只用 runner 自带的 docker，不引入任何第三方 action（避免 Node 版本兼容问题）
-      - name: 构建镜像并冒烟自检
+      # 只用 runner 自带的 docker CLI，不引入任何第三方 action（避免 Node 版本兼容问题）
+      - name: 准备跨架构构建环境（QEMU + buildx）
         run: |
           set -e
-          docker build -t beibei-study:latest -t ghcr.io/lu8010252/beibei-study:latest .
-          docker images beibei-study:latest
-          echo "=== 容器内启动并验证 /api/health 与首页 ==="
-          docker run -d --name bb-check -p 18787:8787 -e BB_PAIR_CODE=123456 beibei-study:latest
+          echo "=== Docker / buildx 版本 ==="
+          docker version
+          docker buildx version
+          echo "=== 注册 arm64 用户态仿真（binfmt_misc）==="
+          if ! docker run --privileged --rm tonistiigi/binfmt --install arm64; then
+            echo "::error::QEMU binfmt 注册失败，arm64 构建无法进行"
+            exit 1
+          fi
+          echo "=== 已注册的 binfmt 条目 ==="
+          ls /proc/sys/fs/binfmt_misc/ | grep -E 'qemu|arm' || true
+          echo "=== 创建 buildx builder（docker-container driver 支持跨平台）==="
+          docker buildx create --name bb --driver docker-container --use --bootstrap
+          docker buildx inspect bb --bootstrap | head -20
+
+      - name: 构建 amd64 镜像并冒烟自检
+        run: |
+          set -e
+          echo "=== 构建 linux/amd64 ==="
+          docker buildx build --builder bb --platform linux/amd64 --load -t beibei-study:latest .
+          ARCH=$(docker image inspect beibei-study:latest --format '{{.Architecture}}')
+          echo "镜像架构: $ARCH"
+          if [ "$ARCH" != "amd64" ]; then
+            echo "::error::amd64 产物架构不符：$ARCH"
+            exit 1
+          fi
+          echo "=== amd64 容器启动并验证 /api/health 与首页 ==="
+          docker run -d --name bb-amd -p 18787:8787 -e BB_PAIR_CODE=123456 beibei-study:latest
           OK=0
-          for i in $(seq 1 20); do
-            if curl -fsS http://127.0.0.1:18787/api/health > /tmp/health.json 2>/dev/null; then OK=1; break; fi
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18787/api/health > /tmp/h-amd.json 2>/dev/null; then OK=1; break; fi
             sleep 1
           done
           if [ "$OK" != 1 ]; then
-            echo "::error::容器启动后 /api/health 未就绪"
-            docker logs bb-check || true
-            docker rm -f bb-check || true
+            echo "::error::amd64 容器启动后 /api/health 未就绪"
+            docker logs bb-amd || true
+            docker rm -f bb-amd || true
             exit 1
           fi
-          cat /tmp/health.json
-          curl -fsS http://127.0.0.1:18787/ > /dev/null && echo "首页可访问"
-          docker rm -f bb-check
+          cat /tmp/h-amd.json
+          curl -fsS http://127.0.0.1:18787/ > /dev/null && echo "amd64 首页可访问"
+          docker rm -f bb-amd
+          echo "=== 导出 amd64 镜像包 ==="
+          docker save beibei-study:latest | gzip -9 > beibei-study-image-amd64.tar.gz
+          ls -lh beibei-study-image-amd64.tar.gz
 
-      - name: 导出可直接导入的镜像包
+      - name: 构建 arm64 镜像并冒烟自检（QEMU 仿真）
         run: |
-          docker save beibei-study:latest | gzip -9 > beibei-study-image.tar.gz
-          ls -lh beibei-study-image.tar.gz
-          echo "导入命令：docker load -i beibei-study-image.tar.gz"
+          set -e
+          echo "=== 构建 linux/arm64 ==="
+          docker buildx build --builder bb --platform linux/arm64 --load -t beibei-study:latest .
+          ARCH=$(docker image inspect beibei-study:latest --format '{{.Architecture}}')
+          echo "镜像架构: $ARCH"
+          if [ "$ARCH" != "arm64" ]; then
+            echo "::error::arm64 产物架构不符：$ARCH"
+            exit 1
+          fi
+          echo "=== arm64 容器启动并验证 /api/health 与首页（仿真下较慢）==="
+          docker run -d --name bb-arm -p 18788:8787 -e BB_PAIR_CODE=123456 beibei-study:latest
+          OK=0
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:18788/api/health > /tmp/h-arm.json 2>/dev/null; then OK=1; break; fi
+            sleep 2
+          done
+          if [ "$OK" != 1 ]; then
+            echo "::error::arm64 容器启动后 /api/health 未就绪"
+            docker logs bb-arm || true
+            docker rm -f bb-arm || true
+            exit 1
+          fi
+          cat /tmp/h-arm.json
+          curl -fsS http://127.0.0.1:18788/ > /dev/null && echo "arm64 首页可访问"
+          docker rm -f bb-arm
+          echo "=== 导出 arm64 镜像包 ==="
+          docker save beibei-study:latest | gzip -9 > beibei-study-image-arm64.tar.gz
+          ls -lh beibei-study-image-arm64.tar.gz
 
-      - name: 上传镜像包到 Artifacts
+      - name: 校验两个镜像包内容
+        run: |
+          set -e
+          for f in beibei-study-image-amd64.tar.gz beibei-study-image-arm64.tar.gz; do
+            test -s "$f" || { echo "::error::$f 为空或缺失"; exit 1; }
+            gzip -t "$f" || { echo "::error::$f gzip 校验失败"; exit 1; }
+            echo "OK  $f  $(stat -c%s "$f") bytes"
+          done
+          echo "=== 两个包内的镜像 tag（应均为 beibei-study:latest）==="
+          for f in beibei-study-image-amd64.tar.gz beibei-study-image-arm64.tar.gz; do
+            echo -n "$f -> "
+            gzip -dc "$f" | tar -xO manifest.json | python3 -c "import sys,json;print(', '.join(x['RepoTags'] for x in json.load(sys.stdin)))"
+          done
+
+      - name: 上传两个镜像包到 Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: beibei-study-docker-image
-          path: beibei-study-image.tar.gz
+          name: beibei-study-docker-images
+          path: |
+            beibei-study-image-amd64.tar.gz
+            beibei-study-image-arm64.tar.gz
           retention-days: 90
           if-no-files-found: error
 
-      - name: 可选：推送到 GHCR
+      - name: 可选：推送多架构 manifest 到 GHCR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin; then
-            docker push ghcr.io/lu8010252/beibei-study:latest \
-              || echo "::warning::GHCR 推送失败，镜像 tar 包仍然可用"
+            docker buildx build --builder bb --platform linux/amd64,linux/arm64 --push \
+              -t ghcr.io/lu8010252/beibei-study:latest . \
+              || echo "::warning::GHCR 多架构推送失败，两个 tar 包仍然可用"
           else
-            echo "::warning::GHCR 登录失败，跳过；镜像 tar 包仍然可用"
+            echo "::warning::GHCR 登录失败，跳过；两个 tar 包仍然可用"
           fi
 
-      - name: 发布到固定 Release（下载链接长期不变）
+      - name: 发布到 Releases（image-latest + v1.0.0）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -e
           TAG="image-latest"
+          AMD="beibei-study-image-amd64.tar.gz"
+          ARM="beibei-study-image-arm64.tar.gz"
           printf '%s\n' \
-            '贝贝学习中心 · 服务器 Docker 镜像（linux/amd64）' \
+            '贝贝学习中心 · 服务器 Docker 镜像（amd64 + arm64 双架构）' \
             '' \
-            '【1】下载 beibei-study-image.tar.gz 传到服务器，导入镜像：' \
-            '    docker load -i beibei-study-image.tar.gz' \
+            '【1】先在服务器上执行 uname -m 选对包，下错架构会报 exec format error：' \
+            '    x86_64 / amd64   -> beibei-study-image-amd64.tar.gz' \
+            '    aarch64 / arm64  -> beibei-study-image-arm64.tar.gz' \
+            '  常见设备：x86 迷你主机 / 旧电脑 / x86 NAS 用 amd64；' \
+            '            树莓派 4/5、ARM NAS、ARM 软路由用 arm64。' \
+            '' \
+            '【2】把选中的包传到服务器，导入镜像（两个包的镜像名都是 beibei-study:latest）：' \
+            '    docker load -i beibei-study-image-amd64.tar.gz' \
             '    docker images | grep beibei-study' \
             '' \
-            '【2】启动容器（7x24 常驻，随 Docker 开机自启）：' \
+            '【3】放好 docker-compose.yml，启动容器（7x24 常驻，随 Docker 开机自启）：' \
             '    BB_PAIR_CODE="123456" docker compose up -d' \
             '或一条命令：' \
             '    docker run -d --name beibei-study --restart unless-stopped \' \
@@ -110,13 +191,30 @@ jobs:
             '' \
             '所有设备（电脑 / 手机 / 投影 APK）打开 http://服务器IP:8787/。' \
             '镜像已内置站点与同步服务，运行时不需要源码、不需要 Python、不需要联网拉基础镜像。' \
-            '' \
-            'ARM 架构服务器请用源码本地构建：docker compose -f docker-compose.build.yml up -d --build' \
+            '本 Release 的两个镜像包也会同步挂到 APK 所在的 v1.0.0 Release，方便一次下载。' \
             > notes.md
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" beibei-study-image.tar.gz --clobber
+          # 清理旧的单架构资产名，避免用户下错包
+          OLD_IDS=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+            --jq '.assets[] | select(.name=="beibei-study-image.tar.gz") | .id' 2>/dev/null || true)
+          for aid in $OLD_IDS; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$aid" > /dev/null \
+              && echo "已清理旧单架构资产 id=$aid" || true
+          done
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file notes.md
+            gh release upload "$TAG" "$AMD" "$ARM" --clobber
           else
-            gh release create "$TAG" beibei-study-image.tar.gz \
+            gh release create "$TAG" "$AMD" "$ARM" \
               --title "服务器 Docker 镜像（最新）" \
               --notes-file notes.md --target "$GITHUB_SHA"
           fi
+          # 同步挂到 APK 所在的 Release，避免只点开 v1.0.0 时看不到镜像
+          if gh release view v1.0.0 > /dev/null 2>&1; then
+            gh release upload v1.0.0 "$AMD" "$ARM" --clobber \
+              || echo "::warning::v1.0.0 上传失败，image-latest 仍可用"
+            echo "已同步到 v1.0.0 Release"
+          fi
+          echo "=== image-latest 最终资产 ==="
+          gh release view "$TAG" --json assets --jq '.assets[].name' || true
+          echo "=== v1.0.0 最终资产 ==="
+          gh release view v1.0.0 --json assets --jq '.assets[].name' || true
