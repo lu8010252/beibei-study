@@ -139,6 +139,39 @@ curl -fsS http://127.0.0.1:8787/api/health
 
 返回健康信息即成功。面板里填环境变量时，`BB_PAIR_CODE` 的**值**直接写 `123456`，不要带引号字符；网页 / 投影 APK 的输入框同理（服务端是纯字符串相等比较）。
 
+### 4. 家长中心保存配置报 `Permission denied` 怎么办
+
+**典型报错**（家长中心「朗读设置」点「保存配置」后弹出的提示）：
+
+```text
+保存失败: [Errno 13] Permission denied: '/app/data/azure_tts.json.tmp'
+```
+
+同一原因也会让**学习进度无法同步**（写 `state.json` 失败），只是提示更隐蔽。
+
+**原因**：镜像里的服务以非 root 的 UID 1000 运行，而面板 / compose 自动创建的 `./data` 目录属主通常是 `root:root`、权限 `755`。UID 1000 对 root 目录没有写权限，连临时文件都建不了。跟 Azure Key、区域、网络、服务器所在地都没有关系。
+
+**立刻修好（不用更新镜像）**：SSH 到服务器，找到实际挂载目录并改属主；不用知道编排文件放在哪：
+
+```bash
+SRC=$(docker inspect beibei-study --format '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Source}}{{end}}{{end}}')
+echo "$SRC"                  # 确认是编排目录下的 data，或 Docker 卷路径
+chown -R 1000:1000 "$SRC"
+docker restart beibei-study
+curl -fsS http://127.0.0.1:8787/api/tts/status   # 应返回 "dataWritable":true
+```
+
+不想 SSH 也行：在面板「文件管理」里把 `data` 目录权限改成 `777`（或属主设为 `1000:1000`），然后重启容器。`chmod 777` 更宽松，家庭内网可用；公网服务器建议用 `chown`。若服务器启用了 SELinux，可给挂载加 `:z` 后缀（`./data:/app/data:z`）。
+
+**一劳永逸**：新版镜像启动时先以 root 把 `/app/data` 属主修正为 `1000:1000`，再降权运行服务（ENTRYPOINT + `su-exec`，服务本体仍是非 root），面板以后再怎么重建目录都不会复现：
+
+```bash
+docker compose -f docker-compose.panel.yml pull
+docker compose -f docker-compose.panel.yml up -d --force-recreate
+```
+
+`GET /api/health` 与 `GET /api/tts/status` 都带 `dataWritable` 字段；家长中心在不可写时会直接显示警告条和修复提示，不用等保存失败才发现。
+
 ---
 
 ## 二、三种设备怎么用
@@ -313,15 +346,17 @@ environment:
 | `HTTPS 证书校验失败` | 服务器时间不对；镜像已内置 `ca-certificates` |
 | 投影上没声音 | 老 WebView 播不了 mp3，客户端自动改要 `raw-16khz-16bit-mono-pcm` 并补 44 字节 WAV 头；仍无声则回退原生 TTS |
 | `Azure 拒绝了请求（400）` | 音色名在该区域不可用，换回 `zh-CN-XiaoxiaoNeural` |
+| 保存配置报 `Permission denied: /app/data/azure_tts.json.tmp` | 服务器 `data` 目录属主是 root，容器内 UID 1000 无写权限；按上面「一、部署 → 第 4 步」`chown -R 1000:1000` 后重启容器，或更新到会自动修正属主的新版镜像 |
 
-服务端接口：`GET /api/tts/status`（状态，**不返回密钥**）、`POST /api/tts/config`（保存 / 清除，需配对码）、`GET /api/tts?text=...&rate=...&format=mp3|wav`（返回音频二进制）。单句上限 200 字、每分钟最多 240 次合成、音频缓存 200 条；`GET /api/health` 也带 `tts` 字段便于巡检。
+服务端接口：`GET /api/tts/status`（状态，**不返回密钥**，含 `dataWritable` / `dataHint`）、`POST /api/tts/config`（保存 / 清除，需配对码）、`GET /api/tts?text=...&rate=...&format=mp3|wav`（返回音频二进制）。单句上限 200 字、每分钟最多 240 次合成、音频缓存 200 条；`GET /api/health` 也带 `tts` 与 `dataWritable` 字段便于巡检。
 
 ---
 
 ## 八、验证情况
 
-- 前端：jsdom 冒烟 60 + 47 + 69、配置页遥控器交互 33、Azure 语音调度 / 回退 / 朗读设置页 22、Android / 镜像工作流交叉引用 123、配对码字符串实验 7、Python 服务端端到端 48（含 Azure 代理 28 项），共 **409 项全通过、零运行时错误**；无头 Chrome 桌面 / 500px 窄屏 / 同步页 / 学科占位页截图验收无裁切。
+- 前端：jsdom 冒烟 60 + 47 + 69、配置页遥控器交互 33、Azure 语音调度 / 回退 / 朗读设置页 27、Android / 镜像工作流交叉引用 134、配对码字符串实验 7、Python 服务端端到端 58（含 Azure 代理 28 项、挂载卷权限 10 项），共 **435 项全通过、零运行时错误**；无头 Chrome 桌面 / 500px 窄屏 / 同步页 / 学科占位页截图验收无裁切。
   - Azure 语音：服务端用假合成函数端到端验证 SSML 转义、语速映射、WAV 头、跨设备缓存、限流、401/429 中文诊断、配对码、配置落盘与清除、环境变量只读；前端用假 `Audio` 验证 mp3→WAV 自动切换、彻底失败回退本地引擎、家长中心朗读设置页渲染。5 个 YAML 严格解析通过，全部 JS / Python 语法检查通过。
+  - 面板权限：本地用 `mock` 模拟 `PermissionError(13)`，验证 `data_diagnostics` 自检、`/api/health` 与 `/api/tts/status` 的 `dataWritable` 字段、保存配置 / 进度失败时的中文修复提示、家长中心不可写警告条；CI 另在 amd64 上真实创建 `root:root 755` 挂载目录，验证入口脚本自动 chown 后 `dataWritable=true`。
 - Android / Docker：CI 实测（2026-12-07）「构建投影 APK」与「构建 Docker 镜像」两条工作流**均 success**。
   - APK 发布在 Release `v1.0.0`（debug / release 各一个，已核对含 `classes.dex`、`AndroidManifest.xml`、配置页与 v2 签名）。
   - 镜像在 commit `4aa460a` 的 CI 中经 **QEMU + buildx** 分别构建 `linux/amd64` 与 `linux/arm64`，各做 `/api/health` 冒烟自检，并用 `tools/check_image_tar.py` 解析两个完整包内的 `manifest.json` / config，确证架构、`RepoTags=beibei-study:latest`、镜像层与启动命令，全部通过。两个包同时发布在 `v1.0.0` 与 `image-latest`（amd64 16.5 MB / arm64 49.9 MB），旧的单架构包名已清理。

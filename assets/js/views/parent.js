@@ -441,8 +441,13 @@
       state = '<div class="notice warn" id="az-status">已配置但已停用，当前使用 ' + U.esc(engine) + '。</div>';
     }
     var presets = (a && a.voices && a.voices.length) ? a.voices : [];
+    var dataWarn = (a && a.dataWritable === false)
+      ? '<div class="notice warn" style="margin-bottom:10px"><strong>服务器数据目录不可写，配置暂时保存不了</strong><br>' +
+        U.esc(a.dataHint || '请在服务器把 data 目录属主改为 1000:1000 后重启容器。') +
+        (a.dataDir ? '<br>目录：<code>' + U.esc(a.dataDir) + '</code>' : '') + '</div>'
+      : '';
     return '<div class="grid g2">' +
-      '<div class="card"><div class="eyebrow">微软 Azure 语音（可选）</div>' + state +
+      '<div class="card"><div class="eyebrow">微软 Azure 语音（可选）</div>' + dataWarn + state +
         (a && a.readOnly ? '<div class="notice">密钥由服务器环境变量 AZURE_SPEECH_KEY 提供，此页只读；要修改请在 compose / 面板里改。</div>' : '') +
         '<div class="field" style="margin-top:10px"><label>Azure 语音资源所在区域</label>' +
           '<input type="text" id="az-region" value="' + U.esc((a && a.region) || 'japaneast') +

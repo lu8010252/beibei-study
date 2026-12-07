@@ -22,7 +22,7 @@
   AZURE_TTS_TIMEOUT    可选，请求 Azure 的超时秒数，默认 10
 
 接口：
-  GET  /api/health   健康检查（无需配对码）
+  GET  /api/health   健康检查（无需配对码，含 dataWritable 挂载卷自检）
   GET  /api/state    取当前进度 { rev, updatedAt, state, devices }
   PUT  /api/state    提交进度 { state, baseRev, deviceId, deviceName }
                      baseRev 与服务端不一致时返回 409 + 服务端最新 state，
@@ -79,6 +79,45 @@ def now_iso():
 
 def initial_state():
     return {'rev': 0, 'updatedAt': '', 'state': None, 'devices': {}, 'createdAt': now_iso()}
+
+
+DATA_HINT = (
+    '服务器数据目录 %s 不可写（%s）。容器内服务以 UID 1000 运行，'
+    '而面板创建的 data 目录属主通常是 root：请在服务器执行 '
+    'chown -R 1000:1000 <该目录> 后 docker restart beibei-study，'
+    '或在面板「文件管理」里把 data 目录权限设为 777；'
+    '也可以重新拉取新版镜像并重建容器，新版会在启动时自动修正属主。'
+)
+
+
+def data_diagnostics():
+    """检查挂载卷是否真的可写。
+
+    面板 / compose 自动创建的 ./data 常为 root:root 755，而容器内服务以
+    UID 1000 运行，写 state.json / azure_tts.json 会报 Permission denied。
+    做一次真实试写，用于启动自检、健康检查与错误提示（不做缓存，chown 后
+    无需重启进程即可恢复）。
+    """
+    out = {'writable': False, 'dir': DATA_DIR,
+           'uid': getattr(os, 'getuid', lambda: -1)(), 'hint': '', 'error': ''}
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        probe = os.path.join(DATA_DIR, '.write-test-%d' % os.getpid())
+        with open(probe, 'w', encoding='utf-8') as f:
+            f.write('ok')
+        os.remove(probe)
+        out['writable'] = True
+    except Exception as e:
+        out['error'] = str(e)
+        out['hint'] = DATA_HINT % (DATA_DIR, e)
+    return out
+
+
+def friendly_write_error(e):
+    """把 PermissionError / 只读文件系统变成家长能照做的修复提示。"""
+    if isinstance(e, PermissionError) or getattr(e, 'errno', None) in (13, 30):
+        return DATA_HINT % (DATA_DIR, e)
+    return str(e)
 
 
 def read_state():
@@ -203,12 +242,15 @@ def azure_status():
         err = _azure_last_error
     with _azure_cache_lock:
         n = len(_azure_cache)
+    dw = data_diagnostics()
     return {
         'enabled': bool(c['key'] and c['enabled']),
         'configured': bool(c['key']),
         'source': c['source'], 'readOnly': c['readOnly'],
         'region': c['region'], 'voice': c['voice'],
         'voices': AZURE_VOICES, 'lastError': err, 'cacheSize': n,
+        'dataWritable': dw['writable'], 'dataHint': dw['hint'],
+        'dataDir': dw['dir'],
         'pairRequired': bool(PAIR_CODE)
     }
 
@@ -248,7 +290,7 @@ def azure_save_config(patch):
         with _azure_error_lock:
             _azure_last_error = ''
     except Exception as e:
-        return 500, {'error': 'save_failed', 'message': str(e)}
+        return 500, {'error': 'save_failed', 'message': friendly_write_error(e)}
     return 200, azure_status()
 
 
@@ -467,6 +509,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(200, {
                 'ok': True, 'service': 'beibei-sync', 'version': 1,
                 'pairRequired': bool(PAIR_CODE), 'time': now_iso(),
+                'dataWritable': data_diagnostics()['writable'],
                 'tts': {'enabled': ts['enabled'], 'source': ts['source'], 'voice': ts['voice']}
             })
         if p == '/api/tts/status':
@@ -533,13 +576,17 @@ class Handler(SimpleHTTPRequestHandler):
             if len(d['devices']) > 12:
                 keep = sorted(d['devices'].items(), key=lambda kv: kv[1].get('at', ''))[-12:]
                 d['devices'] = dict(keep)
-            write_state(d)
+            try:
+                write_state(d)
+            except Exception as e:
+                return self._json(500, {'error': 'save_failed',
+                                        'message': friendly_write_error(e)})
             rev = d['rev']
         return self._json(200, {'ok': True, 'rev': rev, 'updatedAt': now_iso()})
 
 
 def main():
-    os.makedirs(DATA_DIR, exist_ok=True)
+    dw = data_diagnostics()
     srv = ThreadingHTTPServer(('0.0.0.0', PORT), Handler)
     print('')
     print('  贝贝学习中心 · 多设备同步服务已启动')
@@ -553,6 +600,11 @@ def main():
     print('  微软 Azure 语音：    %s' % (
         ('已启用（来源：%s，音色 %s）' % (ts['source'], ts['voice'])) if ts['enabled']
         else '未配置（自动使用原生 / 浏览器语音，可在家长中心「朗读设置」里填 Key）'))
+    print('  数据目录可写：       %s' % ('是' if dw['writable'] else '否'))
+    if not dw['writable']:
+        print('')
+        print('  [!] 保存学习进度 / Azure 配置会失败：%s' % dw['error'])
+        print('      %s' % dw['hint'])
     print('  ────────────────────────────────────────────')
     print('  电脑 / 投影 / 手机打开同一个地址，学习进度自动同步。')
     print('  只开静态页面（如 GitHub Pages）时会自动退回本机存储，功能不受影响。')

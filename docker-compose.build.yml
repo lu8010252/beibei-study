@@ -20,4 +20,5 @@ services:
       # AZURE_SPEECH_REGION: "${AZURE_SPEECH_REGION:-japaneast}"
       # AZURE_SPEECH_VOICE: "${AZURE_SPEECH_VOICE:-zh-CN-XiaoxiaoNeural}"
     volumes:
+      # 容器内服务以 UID 1000 运行：新版镜像启动时自动 chown 挂载卷为 1000:1000。
       - ./data:/app/data

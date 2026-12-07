@@ -34,4 +34,7 @@ services:
       # AZURE_SPEECH_REGION: "koreacentral"
       # AZURE_SPEECH_VOICE: "zh-CN-XiaoxiaoNeural"
     volumes:
+      # 面板自动创建的 ./data 常为 root:root 755，容器内服务以 UID 1000 运行会
+      # 无法写入。新版镜像启动时自动 chown 为 1000:1000；旧镜像在面板「文件管理」
+      # 把该目录权限设为 777（或属主 1000:1000）再重启容器即可。
       - ./data:/app/data

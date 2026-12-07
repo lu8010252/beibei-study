@@ -48,6 +48,9 @@
       cacheSize: info ? info.cacheSize : 0,
       paused: Date.now() < disabledUntil,
       preferWav: preferWav(),
+      dataWritable: info ? info.dataWritable !== false : true,
+      dataHint: (info && info.dataHint) || '',
+      dataDir: (info && info.dataDir) || '',
       pairRequired: !!(info && info.pairRequired)
     };
   }
@@ -90,6 +93,9 @@
     }).then(function (j) {
       info = j; disabledUntil = 0; lastError = ''; setPreferWav(false);
       return status();
+    }).catch(function (e) {
+      lastError = (e && e.message) ? e.message : String(e);
+      throw e;
     });
   }
 

@@ -89,10 +89,33 @@ jobs:
             exit 1
           fi
           cat /tmp/h-amd.json
+          curl -fsS http://127.0.0.1:18787/api/health | python3 -c \
+            "import sys,json; d=json.load(sys.stdin); assert d['dataWritable'] is True, d; print('OK  amd64 /app/data 可写')"
           curl -fsS http://127.0.0.1:18787/ > /dev/null && echo "amd64 首页可访问"
           curl -fsS http://127.0.0.1:18787/api/tts/status | python3 -c \
             "import sys,json; d=json.load(sys.stdin); assert d['enabled'] is False and 'key' not in d; print('OK  amd64 /api/tts/status 可用且不泄露密钥')"
           docker rm -f bb-amd
+
+          echo "=== 回归：模拟面板创建的 root:root 755 data 目录 ==="
+          sudo mkdir -p /tmp/bb-panel-data && sudo chown -R root:root /tmp/bb-panel-data && sudo chmod 755 /tmp/bb-panel-data
+          docker run -d --name bb-perm -p 18789:8787 \
+            -v /tmp/bb-panel-data:/app/data -e BB_PAIR_CODE=123456 beibei-study:latest
+          OKP=0
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18789/api/health > /tmp/h-perm.json 2>/dev/null; then OKP=1; break; fi
+            sleep 1
+          done
+          if [ "$OKP" != 1 ]; then
+            echo "::error::root 属主挂载卷场景容器未就绪"
+            docker logs bb-perm || true
+            docker rm -f bb-perm || true
+            exit 1
+          fi
+          cat /tmp/h-perm.json
+          curl -fsS http://127.0.0.1:18789/api/health | python3 -c \
+            "import sys,json; d=json.load(sys.stdin); assert d['dataWritable'] is True, d; print('OK  root 属主 data 目录已被入口脚本自动修正为可写')"
+          docker rm -f bb-perm
+
           echo "=== 导出 amd64 镜像包 ==="
           docker save beibei-study:latest | gzip -9 > beibei-study-image-amd64.tar.gz
           ls -lh beibei-study-image-amd64.tar.gz
@@ -122,6 +145,8 @@ jobs:
             exit 1
           fi
           cat /tmp/h-arm.json
+          curl -fsS http://127.0.0.1:18788/api/health | python3 -c \
+            "import sys,json; d=json.load(sys.stdin); assert d['dataWritable'] is True, d; print('OK  arm64 /app/data 可写')"
           curl -fsS http://127.0.0.1:18788/ > /dev/null && echo "arm64 首页可访问"
           curl -fsS http://127.0.0.1:18788/api/tts/status | python3 -c \
             "import sys,json; d=json.load(sys.stdin); assert d['enabled'] is False and 'key' not in d; print('OK  arm64 /api/tts/status 可用且不泄露密钥')"
