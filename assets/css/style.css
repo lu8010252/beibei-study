@@ -447,6 +447,19 @@ body.tv-mode,body.tv-mode *{cursor:none!important}
 .tv-mode .notice{margin-bottom:12px!important}
 .tv-mode .brand-mark{width:34px;height:34px}
 .tv-mode .brand-txt strong{font-size:17px}
+/* 学习字卡：tv-mode 压缩高度一屏可见，并放大读音喇叭便于遥控器聚焦 */
+.tv-mode .section-head h2{font-size:22px}
+.tv-mode .char-hero{min-height:0;padding:18px}
+.tv-mode .char-hero .big-char{font-size:96px;letter-spacing:3px}
+.tv-mode .char-hero .partner-hint{display:none}
+.tv-mode .word-list{gap:8px}
+.tv-mode .word-row{padding:8px 12px;gap:10px}
+.tv-mode .word-row .w-text{font-size:19px}
+.tv-mode .word-row .w-say{width:46px;height:46px;border-radius:12px}
+.tv-mode .word-row .w-say .ico{width:22px;height:22px}
+.tv-mode .pinyin-btn{padding:12px 22px;font-size:19px}
+.tv-mode .pinyin-btn .ico{width:22px;height:22px}
+.tv-mode .sentence-box{padding:10px 14px;font-size:16px;line-height:1.7}
 .tv-mode .focusable:focus-visible,.tv-mode button:focus-visible,.tv-mode a:focus-visible,.tv-mode input:focus-visible,.tv-mode select:focus-visible,.tv-mode textarea:focus-visible{
   outline:5px solid var(--accent);outline-offset:4px;box-shadow:0 0 0 9px rgba(239,131,80,.22)
 }

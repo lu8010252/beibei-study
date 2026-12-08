@@ -23,7 +23,9 @@
       var r = e.getBoundingClientRect();
       if (r.width < 2 || r.height < 2) return false;
       var st = getComputedStyle(e);
-      return st.visibility !== 'hidden' && st.display !== 'none' && r.bottom > -10 && r.top < window.innerHeight + 10;
+      /* 不按视口位置过滤：滚动到屏幕外的元素（如字卡上方的读音喇叭）
+         也应能被方向键选中，聚焦后再 scrollIntoView 滚回视野。 */
+      return st.visibility !== 'hidden' && st.display !== 'none';
     });
   }
 
@@ -72,7 +74,14 @@
       var score = c.along + c.cross * 1.8;
       if (score < bestScore) { bestScore = score; best = c.e; }
     });
-    if (best) { best.focus(); return true; }
+    if (best) {
+      try { best.focus(); } catch (e) {}
+      /* 聚焦后滚回视口，配合取消视口过滤，
+         解决「下拉后光标移不到上方读音喇叭」。 */
+      try { if (best.scrollIntoView) best.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+      catch (e2) { try { best.scrollIntoView(false); } catch (e3) {} }
+      return true;
+    }
     return false;
   }
 
