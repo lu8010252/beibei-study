@@ -24,8 +24,10 @@ import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.util.Log;
+import android.graphics.Rect;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.ConsoleMessage;
@@ -58,6 +60,7 @@ public class MainActivity extends Activity {
        两者为真时遥控器按键都不再被本层吃掉，交给 WebView / 系统输入法。 */
     private volatile boolean fieldFocused = false;
     private volatile boolean pageTyping = false;
+    private long typingStartedAt = 0;
     private long imeWarnAt = 0;
     private volatile boolean ttsReady = false;
     private volatile boolean chineseOk = false;
@@ -80,6 +83,12 @@ public class MainActivity extends Activity {
         configureWebView();
         imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         initTts();
+
+        /* 主动监听布局变化：键盘收起时自动重置输入状态（详见 checkKeyboardState 注释）。 */
+        getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(
+                new ViewTreeObserver.OnGlobalLayoutListener() {
+                    @Override public void onGlobalLayout() { checkKeyboardState(); }
+                });
 
         String url = getServerUrl();
         if (url.isEmpty()) openSetup();
@@ -325,13 +334,40 @@ public class MainActivity extends Activity {
     /* 进出输入状态：进入时把「由输入法接管」告知网页，退出时收起键盘并让输入框失焦 */
     private void setTypingMode(boolean on) {
         pageTyping = on;
-        if (!on) {
+        if (on) {
+            typingStartedAt = System.currentTimeMillis();
+            inject("window.__bbTyping && window.__bbTyping(true)", null);
+        } else {
             hideIme();
             fieldFocused = false;
             inject("window.__bbTyping && window.__bbTyping(false);"
                     + "window.__bbBlurInput && window.__bbBlurInput()", null);
-        } else {
-            inject("window.__bbTyping && window.__bbTyping(true)", null);
+        }
+    }
+
+    /* 检测系统软键盘是否可见：decorView 可见区域底部与根视图高度的差值。
+       电视端输入法弹出时，BACK 键常被输入法窗口优先消费，本层 dispatchKeyEvent
+       收不到该按键，导致 pageTyping / inputMode 残留为真、方向键永久失效。
+       因此必须主动检测键盘收起，自动重置输入状态。 */
+    private boolean isKeyboardVisible() {
+        try {
+            View decor = getWindow().getDecorView();
+            Rect r = new Rect();
+            decor.getWindowVisibleDisplayFrame(r);
+            int screenH = decor.getRootView().getHeight();
+            if (screenH <= 0) return false;
+            int keypadH = screenH - r.bottom;
+            return keypadH > screenH * 0.15;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /* 键盘已收起但 pageTyping 仍为真时（呼出后刚过宽限期），自动重置状态。 */
+    private void checkKeyboardState() {
+        if (pageTyping && System.currentTimeMillis() - typingStartedAt > 1200
+                && !isKeyboardVisible()) {
+            setTypingMode(false);
         }
     }
 
@@ -363,6 +399,8 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        /* 即时校正：键盘已收起但状态残留时先重置，避免方向键被 inputMode 拦截。 */
+        checkKeyboardState();
         int code = event.getKeyCode();
         int action = event.getAction();
 

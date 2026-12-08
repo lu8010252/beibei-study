@@ -153,6 +153,24 @@
     return true;
   };
 
+  /* ---------- 键盘收起自愈（双保险） ----------
+     电视端输入法弹出时按返回，BACK 键常被输入法窗口优先消费，
+     原生层收不到该按键，__bbTyping(false)/__bbBlurInput 未执行，
+     导致 inputMode 残留为真、遥控器方向键永久失效（焦点卡死、选不了按钮）。
+     这里通过视口高度变化检测键盘收起：innerHeight 明显变大且 inputMode 为真时，
+     主动重置状态、让输入框失焦，导航即可恢复。与 MainActivity 的键盘检测互为冗余，
+     即使 APK 未更新也能自愈。 */
+  var lastVH = window.innerHeight;
+  window.addEventListener('resize', function () {
+    var vh = window.innerHeight;
+    if (inputMode && vh - lastVH > 80) {
+      inputMode = false;
+      try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {}
+      try { native.setTyping(false); } catch (e) {}
+    }
+    lastVH = vh;
+  });
+
   BB.compat = {
     legacy: legacy, flexGapWorks: flexGapWorks, hasFocusVisible: hasFocusVisible,
     hasInset: hasInset, hasRatio: hasRatio, hasBlur: hasBlur, hasEnv: hasEnv,

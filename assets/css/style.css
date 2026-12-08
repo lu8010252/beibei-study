@@ -427,6 +427,9 @@ textarea.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-si
   outline:4px solid var(--yellow);outline-offset:3px;border-radius:12px;
 }
 .tv-mode{font-size:18px}
+/* TV 模式隐藏系统鼠标指针：MCE 遥控器注册为鼠标会显示乱飘的箭头，
+   电视端用方向键导航，指针只造成干扰（用户反馈「光标乱七八糟/不好看」）。 */
+body.tv-mode,body.tv-mode *{cursor:none!important}
 .tv-mode .btn{min-height:58px;font-size:18px;padding:14px 26px}
 .tv-mode .btn-sm{min-height:46px;font-size:16px}
 .tv-mode .dock-item{font-size:14px;padding:12px 4px}

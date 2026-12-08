@@ -6,9 +6,19 @@
   var BB = (window.BB = window.BB || {});
   var U = BB.utils;
 
+  /* 模态打开时只在模态内导航（焦点陷阱）：避免背景元素抢焦点、
+     输入法收起 blur 后焦点跳到弹窗背后导致「选不了按钮」。 */
+  function navScope() {
+    var ov = document.getElementById('overlay');
+    if (ov && !ov.hidden) {
+      var modal = ov.querySelector('.modal');
+      if (modal) return modal;
+    }
+    return document;
+  }
   function focusables() {
     var sel = 'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [role="button"], [tabindex]:not([tabindex="-1"])';
-    return U.$$(sel).filter(function (e) {
+    return Array.prototype.slice.call(navScope().querySelectorAll(sel)).filter(function (e) {
       if (e.closest && e.closest('[hidden]')) return false;
       var r = e.getBoundingClientRect();
       if (r.width < 2 || r.height < 2) return false;
@@ -27,7 +37,11 @@
     var cur = document.activeElement;
     var from = (cur && list.indexOf(cur) >= 0) ? center(cur) : null;
     if (!from) {
-      if (list.length) { list[0].focus(); return true; }
+      /* 焦点不在可导航元素上（如 blur 后落到 body）：优先回到模态内的
+         data-autofocus，保证方向键能在弹窗内继续工作，而不是跳到背景。 */
+      var af = navScope().querySelector('[data-autofocus]');
+      if (af && af !== cur) { try { af.focus(); } catch (e) {} return true; }
+      if (list.length) { try { list[0].focus(); } catch (e) {} return true; }
       return false;
     }
     var best = null, bestScore = Infinity;
