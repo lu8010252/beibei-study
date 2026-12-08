@@ -155,7 +155,7 @@
   function viewImport() {
     return '<div class="grid g2">' +
       '<div class="card"><div class="eyebrow">① 题库</div><h3 style="margin:6px 0 4px">导入字库</h3>' +
-        '<div class="small muted" style="margin-bottom:12px">支持 JSON（册 → 字卡）或纯文本行格式。导入会替换当前题库，请先备份。</div>' +
+        '<div class="small muted" style="margin-bottom:12px">支持 JSON（册 → 字卡）、纯文本行格式，或「按天排课」的合订本（<code>days[]</code>，会自动取每天的新字）。导入会替换当前题库，请先备份。</div>' +
         '<div class="field"><label>选择文件（.json / .txt）</label><input type="file" id="bank-file" accept=".json,.txt,.text"></div>' +
         '<div class="field"><label>或直接粘贴内容</label><textarea id="bank-text" class="mono" placeholder="' + U.esc('粘贴题库 JSON，或用行格式：\n# 第1册\n天|tiān|天空,今天|今天天气好。') + '"></textarea></div>' +
         '<div class="row"><button class="btn btn-primary" id="bank-import">' + I('upload', 18) + ' 导入题库</button>' +
@@ -167,7 +167,7 @@
         '<div class="tiny muted" style="margin-top:8px">只删题库里的字卡；故事、生字表、已学记录与等级都保留。清空后首页会立刻回到「未导入题库」状态，可直接导入新题库。</div>' +
       '</div>' +
       '<div class="card"><div class="eyebrow">② 故事</div><h3 style="margin:6px 0 4px">导入故事正文与配图</h3>' +
-        '<div class="small muted" style="margin-bottom:12px">可导入普通故事，也可后续添加历史类故事；历史故事支持每集上、下篇，每篇 14 页。</div>' +
+        '<div class="small muted" style="margin-bottom:12px">支持单个故事、故事数组、历史故事（集 / 上下篇），以及「按天排课」的合订本（<code>days[].story</code>，如「儿童识字故事题库·第N册」）。同名的故事会自动跳过。</div>' +
         '<div class="field"><label>选择文件（.json）</label><input type="file" id="story-file" accept=".json,.txt"></div>' +
         '<div class="field"><label>或直接粘贴 JSON</label><textarea id="story-text" class="mono" placeholder="粘贴故事 JSON（单个对象或数组）"></textarea></div>' +
         '<div class="row"><button class="btn btn-primary" id="story-import">' + I('upload', 18) + ' 追加故事</button>' +
@@ -326,7 +326,7 @@
         '<strong>《' + U.esc(story.title) + '》</strong> ' +
         '<span class="tag">' + (story.type === 'history' ? '历史' : '普通') + '</span> ' +
         '<span class="tag">' + (story.source === 'demo' ? '演示数据' : story.source === 'video' ? '视频字幕校对产物' : '已导入') + '</span>' +
-        '<div class="it-meta">' + story.parts.length + ' 篇 · ' + pages + ' 页 · ' + U.esc(story.note || story.summary || '') + '</div>' +
+        '<div class="it-meta">' + (story.lesson ? '第 ' + story.lesson + ' 课 · ' : '') + story.parts.length + ' 篇 · ' + pages + ' 页 · ' + U.esc(story.book || story.note || story.summary || '') + '</div>' +
         (split ? '<div class="row tight" style="margin-top:8px">' + split + '</div>' : '') +
         '</div><div class="row tight">' +
           '<a class="btn btn-sm btn-soft" href="#/reading/' + encodeURIComponent(story.id) + '">查看</a>' +
@@ -771,11 +771,36 @@
       U.$('#story-import').onclick = function () {
         var txt = U.$('#story-text').value.trim();
         if (!txt) { BB.ui.toast('请先选择文件或粘贴内容'); return; }
-        try {
-          var stories = D.normalizeStories(txt);
-          S.update(function (s) { s.stories = s.stories.concat(stories); });
-          BB.ui.toast('已追加 ' + stories.length + ' 个故事'); BB.router.dispatch();
-        } catch (e) { BB.ui.toast('导入失败：' + e.message); }
+        var pack;
+        try { pack = D.parseStoryInput(txt); } catch (e) { BB.ui.toast('导入失败：' + e.message); return; }
+        var have = {};
+        S.get().stories.forEach(function (x) { have[x.title] = 1; });
+        var fresh = pack.stories.filter(function (x) { return !have[x.title]; });
+        var skipped = pack.stories.length - fresh.length;
+        if (!fresh.length) { BB.ui.toast('这 ' + pack.stories.length + ' 篇都已在故事库里（同名跳过），没有新增'); return; }
+        var cardCount = pack.bank ? U.uniq(pack.bank.volumes.reduce(function (a, v) { return a.concat(v.cards.map(function (c) { return c.char; })); }, [])).length : 0;
+        var bankEmpty = !S.get().bank.volumes.length;
+        /* 只有在题库为空时才顺带导入字卡：合订本字卡的词语是空的（不猜词），
+           不能悄悄把家长已经补好词语的题库换掉 */
+        var takeBank = !!cardCount && bankEmpty;
+        var msg = (pack.book ? '识别为合订本《' + pack.book + '》，' : '') +
+          '将导入 <strong>' + fresh.length + ' 篇故事</strong>' + (skipped ? '（' + skipped + ' 篇同名已跳过）' : '') + '。' +
+          (takeBank ? '<br>文件里还带 <strong>' + cardCount + ' 个新字</strong>，当前题库为空，会一并导入（词语留空，可在题库与字卡补充）。'
+            : (cardCount ? '<br>文件里还带 ' + cardCount + ' 个新字，<strong>不会改动现有题库</strong>；需要的话到上方 ① 题库单独导入。' : ''));
+        BB.ui.confirm({
+          title: takeBank ? '导入故事 + 题库？' : '追加故事？',
+          message: msg,
+          okText: takeBank ? '一并导入' : '确认导入'
+        }).then(function (ok) {
+          if (!ok) return;
+          S.update(function (s) {
+            s.stories = s.stories.concat(fresh);
+            if (takeBank) s.bank = { volumes: pack.bank.volumes, source: 'imported', importedAt: U.now(), note: pack.note };
+          });
+          if (takeBank) D.invalidate();
+          BB.ui.toast('已导入 ' + fresh.length + ' 篇故事' + (skipped ? '，跳过 ' + skipped + ' 篇同名' : '') + (takeBank ? '，题库 ' + cardCount + ' 字' : ''));
+          BB.router.dispatch();
+        });
       };
       var bankClear = U.$('#bank-clear');
       if (bankClear) bankClear.onclick = clearBank;

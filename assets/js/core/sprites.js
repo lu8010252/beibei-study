@@ -174,7 +174,20 @@
     default: { sky: ['#E9F2F7', '#CDE4EE'], sun: '#FFE9A8', hillA: '#A2C7B4', hillB: '#7DA98F', ground: '#8BB99A', accent: '#FFFFFF' }
   };
 
+  /* 导入的故事常用更细的场景名（pond / garden / bedroom…）。
+     不必为每个场景都画一套插画：映射到最接近的已有场景，避免全部落到 default 灰图。 */
+  var SCENE_ALIAS = {
+    garden: 'forest', park: 'forest', yard: 'forest', field: 'forest', farm: 'forest',
+    pond: 'river', lake: 'river', sea: 'river',
+    sky: 'sunrise', sunny: 'sunrise', sunset: 'sunrise', morning: 'sunrise',
+    rain: 'mountain', snow: 'mountain', cloud: 'mountain',
+    street: 'home', city: 'home', school: 'home',
+    bedroom: 'home', kitchen: 'home', livingroom: 'home', bathroom: 'home', room: 'home',
+    night: 'moon'
+  };
+
   function sceneSvg(theme, seed) {
+    theme = SCENE_ALIAS[theme] || theme;
     var p = SCENES[theme] || SCENES.default;
     var r = U.rng('scene-' + (theme || '') + '-' + (seed || '0'));
     var gid = 'scg' + (++GC);

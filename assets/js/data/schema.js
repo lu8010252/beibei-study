@@ -101,13 +101,18 @@
       if (obj.length && (typeof obj[0] === 'string' || (obj[0] && (obj[0].char || obj[0].字 || obj[0].汉字)))) {
         rawVols = [{ name: '第1册', cards: obj }];
       } else rawVols = obj;
+    } else if (isLessonBook(obj)) {
+      /* 合订本：把 daily.newChars 收成一册字卡 */
+      var lb = lessonBookBundle(obj);
+      if (lb.bank) return normalizeBank(lb.bank);
+      rawVols = [];
     } else {
       rawVols = first(obj.volumes, obj.册, obj.books, obj.字库, null);
       if (!rawVols) rawVols = first(obj.cards, obj.字卡, null) ? [{ name: '第1册', cards: arr(first(obj.cards, obj.字卡)) }] : [];
       if (obj.source) source = String(obj.source);
     }
     var volumes = arr(rawVols).map(normVolume).filter(Boolean);
-    if (!volumes.length) throw new Error('没有识别到任何有效字卡');
+    if (!volumes.length) throw new Error('没有识别到任何有效字卡：需要 volumes[].cards，或「按天排课」的 days[].newChars');
     // 保证 id 唯一
     var ids = {};
     volumes.forEach(function (v, i) {
@@ -150,6 +155,102 @@
     bank.note = '按 dhjz/hanzi-study 的 {w,p,s,y} 格式适配；例句与词语未经校对，请家长逐条校正后再给孩子使用。';
     bank.origin = 'hanzi-study-format-adapter';
     return bank;
+  }
+
+  /* ---------- 合订本（教材式题库）：days[] 一天 = 若干新字 + 一篇故事 ----------
+     常见于「儿童识字故事题库·第N册」这类稿件：
+     { type:'story-library', book, days:[{ day, newChars:[{char,pinyin}], story:{ title, summary, pages:[{text,scene}] } }] }
+     它既没有 volumes/cards（题库格式），也没有 pages/parts/episodes（故事格式），
+     所以「导入题库」报「没有识别到任何有效字卡」、「追加故事」静默得到 0 篇。这里做格式适配。 */
+  function lessonList(obj) {
+    if (!obj || typeof obj !== 'object') return null;
+    var ds = first(obj.days, obj.lessons, obj.课程, obj.课次, obj.lessonList, null);
+    return Array.isArray(ds) && ds.length ? ds : null;
+  }
+  function isLessonBook(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+    if (String(obj.type || '').toLowerCase() === 'story-library') return true;
+    var ds = lessonList(obj);
+    return !!(ds && ds.some(function (d) { return d && (d.story || d.pages); }));
+  }
+  function lessonNo(d, i) {
+    var v = first(d && (d.day != null ? d.day : (d.lesson != null ? d.lesson : d.课)), 0);
+    var n = Number(v);
+    return n > 0 ? n : (i + 1);
+  }
+  function sentencesWith(texts, ch, limit) {
+    var out = [], seen = {};
+    texts.forEach(function (t) {
+      String(t || '').split(/(?<=[。！？!?；;])/).forEach(function (s) {
+        s = s.trim();
+        if (!s || s.indexOf(ch) < 0 || s.length > 20 || seen[s]) return;
+        seen[s] = 1; out.push(s);
+      });
+    });
+    out.sort(function (a, b) { return a.length - b.length; });
+    return out.slice(0, limit || 2);
+  }
+  function lessonBookBundle(obj) {
+    var rows = (lessonList(obj) || []).slice();
+    var bookName = String(first(obj.book, obj.title, obj.名称, '导入合订本'));
+    /* 同一本合订本在每台设备上导入时，id 必须一致：
+       否则多设备同步会把 67 篇并集去重失败变成 134 篇，重导入也会丢掉已读记录 */
+    function stableId(prefix, no) {
+      var s = bookName + '#' + no, h = 2166136261;
+      for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+      return prefix + h.toString(36) + '-' + no;
+    }
+    var allTexts = [];
+    rows.forEach(function (d) {
+      var t = arr(d && d.story && first(d.story.pages, d.story.页, null)).map(function (p) {
+        return String((p && p.text) || p || '');
+      }).join('');
+      if (t) allTexts.push(t);
+    });
+    var stories = [], cards = [];
+    rows.forEach(function (d, i) {
+      if (!d || typeof d !== 'object') return;
+      var no = lessonNo(d, i);
+      var story = (d.story && typeof d.story === 'object') ? d.story : {};
+      var pages = arr(first(story.pages, story.页, null)).map(normPage).filter(Boolean);
+      if (!pages.length && story.text) pages = splitTextToPages(String(story.text)).map(normPage).filter(Boolean);
+      var chs = arr(first(d.newChars, d.chars, d.字卡, null)).map(function (x) {
+        if (typeof x === 'string') return { char: x.trim().charAt(0), pinyin: '' };
+        if (!x || typeof x !== 'object') return null;
+        return { char: String(first(x.char, x.字, x.汉字, '')).trim().charAt(0), pinyin: String(first(x.pinyin, x.拼音, '')).trim() };
+      }).filter(function (x) { return x && U.isHan(x.char); });
+      if (pages.length) {
+        stories.push({
+          id: stableId('lb', no),
+          title: String(first(story.title, '第' + no + '课')),
+          type: 'story',
+          summary: String(first(story.summary, '')),
+          theme: String(first(pages[0].scene, story.theme, 'default')),
+          source: 'imported',
+          subtitleStatus: 'none',
+          note: bookName + ' · 第' + no + '课',
+          lesson: no,
+          lessonChars: chs.map(function (x) { return x.char; }),
+          book: bookName,
+          parts: [{ id: stableId('lbp', no), episode: '', title: '第' + no + '课', pages: pages }]
+        });
+      }
+      var pageTexts = pages.map(function (p) { return p.text; });
+      chs.forEach(function (x) {
+        cards.push({
+          char: x.char,
+          pinyin: x.pinyin || PY.dict(x.char) || '',
+          words: [],   // 不从正文猜词：单字相邻组合常不是词、量词还容易注错音，留给家长在「题库与字卡」补
+          sentences: sentencesWith(pageTexts.length ? pageTexts : allTexts, x.char, 2)
+        });
+      });
+    });
+    return {
+      book: bookName,
+      stories: stories,
+      bank: cards.length ? { volumes: [{ name: bookName, cards: cards }], source: 'imported' } : null,
+      note: '由「按天排课」合订本转换：新字带拼音与故事里的例句；词语留空（正文相邻双字常不是词、量词易注错音），可在「题库与字卡」补充。'
+    };
   }
 
   /* ---------- 故事归一化 ---------- */
@@ -241,12 +342,34 @@
   }
 
   function normalizeStories(input) {
+    return parseStoryInput(input).stories;
+  }
+
+  /* 故事导入入口：返回 { stories, bank, book, note }
+     · 普通故事：pages / parts / episodes
+     · 合订本：days[].story（顺带解析出配套字卡，交给调用方决定是否导入题库） */
+  function parseStoryInput(input) {
     var obj = input;
     if (typeof input === 'string') {
-      try { obj = JSON.parse(input); } catch (e) { throw new Error('故事 JSON 解析失败：' + e.message); }
+      var t = String(input).trim();
+      if (t.charAt(0) !== '{' && t.charAt(0) !== '[') throw new Error('看起来不是 JSON：请选择 .json 文件，或粘贴以 { 开头的内容');
+      try { obj = JSON.parse(t); } catch (e) { throw new Error('故事 JSON 解析失败：' + e.message); }
     }
-    var list = Array.isArray(obj) ? obj : (Array.isArray(obj.stories) ? obj.stories : [obj]);
-    return list.map(normalizeStory).filter(Boolean);
+    var pack = { stories: [], bank: null, book: '', note: '' };
+    if (isLessonBook(obj)) {
+      var lb = lessonBookBundle(obj);
+      pack.stories = lb.stories;
+      pack.bank = lb.bank;
+      pack.book = lb.book;
+      pack.note = lb.note;
+    } else {
+      var list = Array.isArray(obj) ? obj : (Array.isArray(obj && obj.stories) ? obj.stories : [obj]);
+      pack.stories = list.map(normalizeStory).filter(Boolean);
+    }
+    if (!pack.stories.length) {
+      throw new Error('没有识别到任何故事：需要 pages / parts / episodes 结构，或「按天排课」的 days[].story');
+    }
+    return pack;
   }
 
   /* ---------- 视频字幕：提取与校对 ---------- */
@@ -351,6 +474,9 @@
 
     normalizeBank: normalizeBank,
     normalizeStories: normalizeStories,
+    parseStoryInput: parseStoryInput,
+    isLessonBook: isLessonBook,
+    lessonBookBundle: lessonBookBundle,
     parseHanziStudy: parseHanziStudy,
     parseBankText: parseBankText,
     parseSrt: parseSrt,

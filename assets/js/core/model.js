@@ -284,24 +284,32 @@
     chars = U.uniq(chars || []);
     var hits = [];
     s.stories.forEach(function (story) {
+      var lessonChars = Array.isArray(story.lessonChars) ? story.lessonChars : null;
       story.parts.forEach(function (part) {
         var n = D.partHitCount(part, chars);
-        if (n > 0) hits.push({ story: story, part: part, n: n, unlocked: isPartUnlocked(story, part) });
+        if (n <= 0) return;
+        /* 合订本里每篇故事都对应教材某一课：本课新字命中越多，越该今天读 */
+        var ln = 0;
+        if (lessonChars) lessonChars.forEach(function (c) { if (chars.indexOf(c) >= 0) ln++; });
+        hits.push({ story: story, part: part, n: n, ln: ln, read: isPartRead(story, part), unlocked: isPartUnlocked(story, part) });
       });
     });
+    /* 排序：本课命中 > 没读过 > 命中更多；同分保持教材顺序 */
     hits.sort(function (a, b) {
+      if (b.ln !== a.ln) return b.ln - a.ln;
+      if (a.read !== b.read) return (a.read ? 1 : 0) - (b.read ? 1 : 0);
       if (b.n !== a.n) return b.n - a.n;
-      if (b.unlocked !== a.unlocked) return (b.unlocked ? 1 : 0) - (a.unlocked ? 1 : 0);
       return 0;
     });
     if (hits.length) {
       var best = hits[0];
+      var why = best.ln ? '这是本课（第' + best.story.lesson + '课）的配套故事' : ('包含今天的新字（' + best.n + '/' + chars.length + '）');
       if (best.unlocked) {
-        return { storyId: best.story.id, partId: best.part.id, kind: 'match', hits: best.n, reason: '包含今天的新字（' + best.n + '/' + chars.length + '），读完整篇章' };
+        return { storyId: best.story.id, partId: best.part.id, kind: 'match', hits: best.n, reason: why + '，读完整篇章' };
       }
       // 命中篇章未解锁 → 顺着该故事顺序读当前可读篇章
       var p = nextPart(best.story);
-      return { storyId: best.story.id, partId: p.id, kind: 'match', hits: best.n, reason: '这个故事包含今天的新字，按顺序先读《' + p.title + '》' };
+      return { storyId: best.story.id, partId: p.id, kind: 'match', hits: best.n, reason: why + '，按顺序先读《' + p.title + '》' };
     }
     // 无匹配 → 历史类拓展阅读
     var hist = s.stories.find(function (x) { return x.type === 'history'; });

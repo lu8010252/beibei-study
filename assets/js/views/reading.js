@@ -88,7 +88,7 @@
       var status = read ? '<span class="chip green">已读 · 可回看</span>' : (unlocked ? '<span class="chip brand">可阅读</span>' : '<span class="chip">未解锁</span>');
       return '<div class="task-card" style="margin-bottom:10px">' +
         '<div class="t-ico" style="background:' + (read ? 'var(--brand-soft)' : 'var(--surface-3)') + '">' + I(read ? 'check' : (unlocked ? 'book' : 'lock'), 30) + '</div>' +
-        '<div class="t-body"><h3>第 ' + (i + 1) + ' 篇 · ' + U.esc(part.episode ? part.episode + ' · ' : '') + U.esc(part.title) + '</h3>' +
+        '<div class="t-body"><h3>' + (/^第\d+课$/.test(part.title) ? U.esc(part.title) : '第 ' + (i + 1) + ' 篇 · ' + U.esc(part.episode ? part.episode + ' · ' : '') + U.esc(part.title)) + '</h3>' +
           '<p>' + part.pages.length + ' 页 · ' + (read ? '回看不再发奖励' : (unlocked ? '按顺序读完解锁下一篇' : '请先完成前一篇')) + '</p></div>' +
         '<div class="t-side">' + status +
           (unlocked ? '<a class="btn btn-sm ' + (read ? 'btn-soft' : 'btn-primary') + '" href="#/reading/' + encodeURIComponent(story.id) + '/' + encodeURIComponent(part.id) + '">' + (read ? '回看' : '开始读') + '</a>' : '<button class="btn btn-sm btn-soft" disabled>未解锁</button>') +
