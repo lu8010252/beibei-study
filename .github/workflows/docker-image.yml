@@ -10,7 +10,7 @@
 #   - beibei-study-image-arm64.tar.gz   aarch64 / arm64（树莓派 4/5、ARM NAS、ARM 软路由）
 # 发布位置：
 #   - Release 固定条目 image-latest（下载链接长期不变）
-#   - Release v1.0.0（和 APK 放在一起，避免只点开 APK Release 时看不到镜像）
+#   - Release v1.0.1（和 APK 放在一起，避免只点开 APK Release 时看不到镜像）
 #   - Actions Artifacts
 #   - 可选：ghcr.io 多架构 manifest（包默认 private，需在 Packages 页面改 Public）
 
@@ -190,7 +190,7 @@ jobs:
             echo "::warning::GHCR 登录失败，跳过；两个 tar 包仍然可用"
           fi
 
-      - name: 发布到 Releases（image-latest + v1.0.0）
+      - name: 发布到 Releases（image-latest + v1.0.1）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -220,7 +220,7 @@ jobs:
             '' \
             '所有设备（电脑 / 手机 / 投影 APK）打开 http://服务器IP:8787/。' \
             '镜像已内置站点与同步服务，运行时不需要源码、不需要 Python、不需要联网拉基础镜像。' \
-            '本 Release 的两个镜像包也会同步挂到 APK 所在的 v1.0.0 Release，方便一次下载。' \
+            '本 Release 的两个镜像包也会同步挂到 APK 所在的 v1.0.1 Release，方便一次下载。' \
             > notes.md
           # 清理旧的单架构资产名，避免用户下错包
           OLD_IDS=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
@@ -237,13 +237,13 @@ jobs:
               --title "服务器 Docker 镜像（最新）" \
               --notes-file notes.md --target "$GITHUB_SHA"
           fi
-          # 同步挂到 APK 所在的 Release，避免只点开 v1.0.0 时看不到镜像
-          if gh release view v1.0.0 > /dev/null 2>&1; then
-            gh release upload v1.0.0 "$AMD" "$ARM" --clobber \
-              || echo "::warning::v1.0.0 上传失败，image-latest 仍可用"
-            echo "已同步到 v1.0.0 Release"
+          # 同步挂到 APK 所在的 Release，避免只点开 v1.0.1 时看不到镜像
+          if gh release view v1.0.1 > /dev/null 2>&1; then
+            gh release upload v1.0.1 "$AMD" "$ARM" --clobber \
+              || echo "::warning::v1.0.1 上传失败，image-latest 仍可用"
+            echo "已同步到 v1.0.1 Release"
           fi
           echo "=== image-latest 最终资产 ==="
           gh release view "$TAG" --json assets --jq '.assets[].name' || true
-          echo "=== v1.0.0 最终资产 ==="
-          gh release view v1.0.0 --json assets --jq '.assets[].name' || true
+          echo "=== v1.0.1 最终资产 ==="
+          gh release view v1.0.1 --json assets --jq '.assets[].name' || true

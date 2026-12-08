@@ -19,7 +19,7 @@ on:
         type: string
         default: ''
       release_tag:
-        description: '可选：填 v1.0.0 之类版本号，同时发布到 GitHub Release（不填只上传构建产物）'
+        description: '可选：填 v1.0.1 之类版本号，同时发布到 GitHub Release（不填只上传构建产物）'
         required: false
         type: string
         default: ''

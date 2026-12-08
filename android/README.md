@@ -47,14 +47,14 @@
 | 输入 | 说明 |
 | --- | --- |
 | `server_url` | 可选。填 `http://192.168.1.10:8787` 则**预置地址**，装到投影上首次打开直接进学习页；留空则进配置页用遥控器填一次 |
-| `release_tag` | 可选。填 `v1.0.0` 之类会同时发布到 GitHub Release |
+| `release_tag` | 可选。填 `v1.0.1` 之类会同时发布到 GitHub Release |
 
 也会在 `android/**` 或工作流文件有改动并推到 `main` 时自动构建；打 `v*` 标签时自动发布 Release。
 
 产物（Artifacts，保留 90 天）：
 
-- `beibei-study-v1.0.0-release.apk` — **推荐安装**，体积小，已签名
-- `beibei-study-v1.0.0-debug.apk` — 同上，额外开启 WebView 调试，排查白屏时可用
+- `beibei-study-v1.0.1-release.apk` — **推荐安装**，体积小，已签名
+- `beibei-study-v1.0.1-debug.apk` — 同上，额外开启 WebView 调试，排查白屏时可用
 
 ### 方式 B：本地构建
 

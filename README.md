@@ -21,7 +21,7 @@ GitHub Actions 会同时构建 **amd64 与 arm64** 两种架构，分别导出�
 
 **两个下载入口（内容相同，任选一个）**：
 
-- **`v1.0.0` Release**：和投影 APK 放在同一个页面，一次把 APK + 两个镜像包都下齐；
+- **`v1.0.1` Release**：和投影 APK 放在同一个页面，一次把 APK + 两个镜像包都下齐；
 - **`image-latest` Release**：固定条目、链接长期不变，以后重建镜像仍是这个地址。
 
 ```bash
@@ -195,11 +195,11 @@ docker compose -f docker-compose.panel.yml up -d --force-recreate
 
 ### 拿 APK 的三种方式
 
-1. **直接下载现成包（最省事，推荐）**：仓库 Releases → `v1.0.0` → `beibei-study-v1.0.0-release.apk`，公开可下载、不用登录；**同一个 Release 页面里还有 `amd64` / `arm64` 两个服务器 Docker 镜像包**，一次下齐。该版本已于 2026-12-07 由 CI 实测构建成功（debug 28 KB / release 25 KB，纯 Framework 零依赖所以体积很小），并核对过包含 `classes.dex`、`AndroidManifest.xml`、配置页与诊断页。以后打 `v*` 标签会自动重新出包并发布。
+1. **直接下载现成包（最省事，推荐）**：仓库 Releases → `v1.0.1` → `beibei-study-v1.0.1-release.apk`，公开可下载、不用登录；**同一个 Release 页面里还有 `amd64` / `arm64` 两个服务器 Docker 镜像包**，一次下齐。该版本已于 2026-12-07 由 CI 实测构建成功（debug 28 KB / release 25 KB，纯 Framework 零依赖所以体积很小），并核对过包含 `classes.dex`、`AndroidManifest.xml`、配置页与诊断页。以后打 `v*` 标签会自动重新出包并发布。
 2. **GitHub Actions 现出一次**：进入仓库 Actions → 「构建投影 APK」→ Run workflow。出包在云端完成，跟服务器上的 Docker 容器互不影响。
    - 可选填 `server_url`（如 `http://192.168.1.10:8787`），装到投影上首次打开就直接进学习页，省得用遥控器打字；
-   - 可选填 `release_tag`（如 `v1.0.0`）同时发布到 Release；
-   - 构建完成后在 Artifacts 下载 `beibei-study-v1.0.0-release.apk`（Artifacts 需登录 GitHub）。
+   - 可选填 `release_tag`（如 `v1.0.1`）同时发布到 Release；
+   - 构建完成后在 Artifacts 下载 `beibei-study-v1.0.1-release.apk`（Artifacts 需登录 GitHub）。
 3. **本地构建**：装 JDK 21 + Android SDK 35，进 `android/` 执行 `./gradlew assembleRelease`，产物在 `android/app/build/outputs/apk/release/`。
 
 把 APK 拷到 U 盘插到投影上（或用 adb）安装即可。首次打开填一次服务器地址，之后遥控器 **↑↓←→ 选择、确定进入、返回回上一页**；**菜单键 / 长按返回键**回到地址设置页。
@@ -383,7 +383,7 @@ environment:
   - Azure 语音：服务端用假合成函数端到端验证 SSML 转义、语速映射、WAV 头、跨设备缓存、限流、401/429 中文诊断、配对码、配置落盘与清除、环境变量只读；前端用假 `Audio` 验证 mp3→WAV 自动切换、彻底失败回退本地引擎、家长中心朗读设置页渲染。5 个 YAML 严格解析通过，全部 JS / Python 语法检查通过。
   - 面板权限：本地用 `mock` 模拟 `PermissionError(13)`，验证 `data_diagnostics` 自检、`/api/health` 与 `/api/tts/status` 的 `dataWritable` 字段、保存配置 / 进度失败时的中文修复提示、家长中心不可写警告条；CI 另在 amd64 上真实创建 `root:root 755` 挂载目录，验证入口脚本自动 chown 后 `dataWritable=true`。
 - Android / Docker：CI 实测（2026-12-07）「构建投影 APK」与「构建 Docker 镜像」两条工作流**均 success**。
-  - APK 发布在 Release `v1.0.0`（debug / release 各一个，已核对含 `classes.dex`、`AndroidManifest.xml`、配置页与 v2 签名）。
-  - 镜像在 commit `4aa460a` 的 CI 中经 **QEMU + buildx** 分别构建 `linux/amd64` 与 `linux/arm64`，各做 `/api/health` 冒烟自检，并用 `tools/check_image_tar.py` 解析两个完整包内的 `manifest.json` / config，确证架构、`RepoTags=beibei-study:latest`、镜像层与启动命令，全部通过。两个包同时发布在 `v1.0.0` 与 `image-latest`（amd64 16.5 MB / arm64 49.9 MB），旧的单架构包名已清理。
+  - APK 发布在 Release `v1.0.1`（debug / release 各一个，已核对含 `classes.dex`、`AndroidManifest.xml`、配置页与 v2 签名）。
+  - 镜像在 commit `4aa460a` 的 CI 中经 **QEMU + buildx** 分别构建 `linux/amd64` 与 `linux/arm64`，各做 `/api/health` 冒烟自检，并用 `tools/check_image_tar.py` 解析两个完整包内的 `manifest.json` / config，确证架构、`RepoTags=beibei-study:latest`、镜像层与启动命令，全部通过。两个包同时发布在 `v1.0.1` 与 `image-latest`（amd64 16.5 MB / arm64 49.9 MB），旧的单架构包名已清理。
   - 2026-12-07 另对 `ghcr.io/lu8010252/beibei-study:latest` 做匿名 Registry v2 探测：401 → 匿名 token → manifest 200（OCI index，含 `amd64` / `arm64` 两个平台），amd64 子清单与首个 layer blob 均 200，确证可匿名 `docker pull`、无需 `docker login`。
   - 本机无 Android SDK / Docker，且本地代理对大于 10 MB 的 Release 资产限速，故本地只做静态交叉引用、JS/HTML 语法与 Release 资产清单校验；镜像架构以 CI 内对完整包的校验为准。
