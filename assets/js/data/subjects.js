@@ -6,7 +6,7 @@
 
   var LIST = [
     {
-      id: 'hanzi', label: '识字', icon: 'learn', ready: true, path: '/home',
+      id: 'hanzi', label: '识字', icon: 'learn', ready: true, path: '/daily',
       status: '已开放', desc: '字卡、每日四步、周末复习、故事岛与伙伴收集。',
       hooks: ['dailyStep', 'stats', 'parentTab', 'dataKey'],
       planned: []

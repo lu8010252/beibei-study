@@ -137,7 +137,7 @@
               '<p>' + U.esc(sub.desc) + '</p>' +
               '<span class="chip ' + (locked ? '' : 'green') + '">' + U.esc(sub.status) + '</span></div>' +
             '<div class="sc-side"><a class="btn btn-sm ' + (locked ? 'btn-soft' : 'btn-primary') + '" href="#' + sub.path + '">' +
-              (locked ? '看预留位置' : '进入') + '</a></div></div>';
+              (locked ? '看预留位置' : '进入学习') + '</a></div></div>';
         }).join('') + '</div>' +
         '<div class="tiny muted" style="margin-top:10px">未开放的学科不会显示任何题目、字卡或故事；新增学科通过 <code>BB.subjects.register()</code> 接入，不影响现有识字流程。</div>' +
       '</div>';

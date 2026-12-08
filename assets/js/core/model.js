@@ -73,6 +73,15 @@
   /* ---------- 每日学习 ---------- */
   function dayKey(d) { return U.dateKey(d); }
 
+  /* 题库指纹：整体替换 / 清空 / 重新导入都会让 importedAt 或册数字卡数变化。
+     当天的计划带上这个指纹，题库一换就能立刻发现并重排，不会被旧计划卡住。 */
+  function bankSig(s) {
+    var b = (s && s.bank) || {};
+    var vols = b.volumes || [], cards = 0;
+    vols.forEach(function (v) { cards += (v.cards || []).length; });
+    return String(b.importedAt || '') + '|' + vols.length + '|' + cards;
+  }
+
   function planChars(s, keep) {
     var known = new Set(U.uniq(s.baselineKnown.concat(Object.keys(s.learnedHere))));
     var n = U.clamp(Number(s.settings.dailyNewCount) || 2, 1, 8);
@@ -104,9 +113,10 @@
     date = date || new Date();
     var k = dayKey(date);
     var n = U.clamp(Number(s.settings.dailyNewCount) || 2, 1, 8);
+    var sig = bankSig(s);
     if (!s.days[k]) {
       s.days[k] = {
-        date: k, newChars: planChars(s), planCount: n,
+        date: k, newChars: planChars(s), planCount: n, bankSig: sig,
         steps: { new: false, reading: false, wordReview: false, sentenceReview: false },
         marks: {}, recommendation: null, completedAt: '', reward: 0
       };
@@ -115,12 +125,33 @@
     }
 
     var rec = s.days[k];
-    if (rec.completedAt) return rec;       // 已完成的日子不再改，保留历史
+    if (rec.completedAt) {
+      /* 历史日子不改内容，只记下当前题库指纹，避免以后误重排 */
+      if (rec.bankSig !== sig) { rec.bankSig = sig; S.save(); }
+      return rec;
+    }
 
+    var bankChanged = rec.bankSig !== sig;
     var hasChars = rec.newChars && rec.newChars.length;
-    var need = (rec.planCount !== n) || !hasChars;
+    var need = bankChanged || (rec.planCount !== n) || !hasChars;
 
     if (!need) return rec;
+
+    if (bankChanged) {
+      /* 题库整体更换 / 清空：今天的计划按新题库重排，配套阅读也重新挑，
+         同名字的标记（会读 / 不会）自动保留，其他字卡的旧标记丢掉避免错乱 */
+      rec.newChars = planChars(s);
+      rec.planCount = n;
+      rec.bankSig = sig;
+      rec.recommendation = null;
+      var inPlan = {};
+      rec.newChars.forEach(function (ch) { inPlan['char:' + ch] = 1; });
+      Object.keys(rec.marks || {}).forEach(function (key) {
+        if (key.indexOf('char:') === 0 && !inPlan[key]) delete rec.marks[key];
+      });
+      S.save();
+      return rec;
+    }
 
     if (!hasChars) {
       /* 题库是当天后来才导入 / 之前没有计划：直接按当前设置生成 */
@@ -134,6 +165,7 @@
     }
     /* 调小且已开始：保留原有字，不丢孩子已看过的记录（改动只影响之后的日子） */
     rec.planCount = n;
+    rec.bankSig = sig;
     S.save();
     return rec;
   }
@@ -369,18 +401,31 @@
 
   function ensureWeekend(d) {
     d = d || new Date();
-    var s = st(), key = U.weekKey(d);
-    if (!s.weekends[key]) {
+    var s = st(), key = U.weekKey(d), sig = bankSig(s);
+    var rec = s.weekends[key];
+    if (!rec) {
       var built = buildReview(d);
       s.weekends[key] = {
         weekKey: key, label: built.label, questions: built.questions,
         chars: built.chars, words: built.words, target: built.target,
         answers: {}, index: 0, completedAt: '', rewardClaimed: false,
-        practiceRuns: 0, createdAt: U.now()
+        practiceRuns: 0, createdAt: U.now(), bankSig: sig
       };
       S.save();
+      return s.weekends[key];
     }
-    return s.weekends[key];
+    /* 题库换了：还没做过的这套复习按新题库重出题；做过的保持原样 */
+    if (rec.bankSig !== sig) {
+      if (!rec.completedAt && !Object.keys(rec.answers || {}).length) {
+        var rebuilt = buildReview(d);
+        rec.label = rebuilt.label; rec.questions = rebuilt.questions;
+        rec.chars = rebuilt.chars; rec.words = rebuilt.words; rec.target = rebuilt.target;
+        rec.index = 0;
+      }
+      rec.bankSig = sig;
+      S.save();
+    }
+    return rec;
   }
 
   function completeWeekend(key) {

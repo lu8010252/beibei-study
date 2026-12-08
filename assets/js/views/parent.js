@@ -44,6 +44,26 @@
     };
   }
 
+  /* 一键清空题库：只删字卡，不动故事 / 生字表 / 已学记录与等级 */
+  function clearBank() {
+    var s = S.get();
+    var vols = (s.bank.volumes || []).length;
+    if (!vols) { BB.ui.toast('题库已经是空的'); return; }
+    var count = D.bankCharCount();
+    BB.ui.confirm({
+      title: '一键清空题库？',
+      message: '将删除当前 <strong>' + vols + ' 册 · 去重 ' + count + ' 字</strong>的全部字卡，今天还没完成的新字计划会一起清空。' +
+        '故事、生字表、已学记录与等级不会删除；清空后可以立即导入新题库。',
+      danger: true, okText: '清空题库'
+    }).then(function (ok) {
+      if (!ok) return;
+      S.update(function (s) { s.bank = { volumes: [], source: 'none', importedAt: '' }; });
+      D.invalidate();
+      BB.ui.toast('题库已清空，可以导入新题库了');
+      BB.router.dispatch();
+    });
+  }
+
   /* ================= 总览 ================= */
   function viewOverview() {
     var st = O.stats();
@@ -80,6 +100,9 @@
           '<button class="btn btn-sm btn-soft" id="tpl-bank-json">下载 JSON 模板</button>' +
           '<button class="btn btn-sm btn-soft" id="tpl-bank-text">下载文本模板</button></div>' +
         '<div class="tiny muted" style="margin-top:10px">字段：汉字 / 拼音 / 多音字读音 / 词语（可带词语级拼音与朗读替代文本）/ 例句。家长之后可逐项校正。</div>' +
+        '<div class="divider"></div>' +
+        '<button class="btn btn-sm btn-danger" id="bank-clear">' + I('trash', 16) + ' 一键清空题库</button>' +
+        '<div class="tiny muted" style="margin-top:8px">只删题库里的字卡；故事、生字表、已学记录与等级都保留。清空后首页会立刻回到「未导入题库」状态，可直接导入新题库。</div>' +
       '</div>' +
       '<div class="card"><div class="eyebrow">② 故事</div><h3 style="margin:6px 0 4px">导入故事正文与配图</h3>' +
         '<div class="small muted" style="margin-bottom:12px">可导入普通故事，也可后续添加历史类故事；历史故事支持每集上、下篇，每篇 14 页。</div>' +
@@ -123,7 +146,8 @@
     }).join('');
     return '<div class="row tight" style="margin-bottom:16px">' + importStatus() +
       '<span class="chip">题库去重字量（基础识字量）：' + D.bankCharCount() + ' 字</span>' +
-      '<button class="btn btn-sm btn-soft" id="add-vol">' + I('plus', 16) + ' 新增一册</button></div>' +
+      '<button class="btn btn-sm btn-soft" id="add-vol">' + I('plus', 16) + ' 新增一册</button>' +
+      '<button class="btn btn-sm btn-danger" id="bank-clear">' + I('trash', 16) + ' 一键清空题库</button></div>' +
       '<div class="notice info" style="margin-bottom:18px">这里<strong>完整展示每册全部字卡</strong>。点击字卡可校正汉字、拼音、多音字读音、每个词语的拼音与朗读替代文本，以及例句。<br>多音字请在词语层级校正：例如「乐」主读音 lè，词语「快乐」标 kuài lè、「音乐」标 yīn yuè。</div>' +
       vols;
   }
@@ -616,6 +640,7 @@
         '· 题库按册导入，完整展示每册全部字卡，家长可校正汉字、拼音、词语、例句。<br>' +
         '· 基础识字量（题库去重字量）由导入题库实时计算，没有写死数字。<br>' +
         '· 周一至周五每天默认 2 个新字，家长可调；顺序固定为：认识新字 → 配套阅读 → 单字与词语复习 → 简单句子复习。<br>' +
+        '· 调整每日字数、更换或清空题库后，<strong>当天还没完成的学习计划会自动重排</strong>，首页与学习页立即跟着变；已完成的日子保留原样。<br>' +
         '· 每个新字尽量配 2 个真实词语与简单例句；例句优先用题库内汉字，没有合适词语时不硬凑。<br>' +
         '· 拼音点击发普通话声音（优先微软 Azure 神经语音，未配置时用浏览器 / 原生语音）；多音字支持词语级拼音 / 朗读替代文本校正。<br>' +
         '· 点「继续」默认会读；明确点「不会」才进生字表。只打开页面或中途退出不计完成。<br>' +
@@ -688,6 +713,8 @@
           BB.ui.toast('已追加 ' + stories.length + ' 个故事'); BB.router.dispatch();
         } catch (e) { BB.ui.toast('导入失败：' + e.message); }
       };
+      var bankClear = U.$('#bank-clear');
+      if (bankClear) bankClear.onclick = clearBank;
       attachFile('#hzs-file', '#hzs-text');
       U.$('#hzs-import').onclick = function () {
         var txt = U.$('#hzs-text').value.trim();
@@ -742,6 +769,8 @@
     }
 
     if (tab === 'bank') {
+      var bankClear2 = U.$('#bank-clear');
+      if (bankClear2) bankClear2.onclick = clearBank;
       U.$$('[data-edit]').forEach(function (b) {
         b.onclick = function () { openCardEditor(b.getAttribute('data-vol'), b.getAttribute('data-edit')); };
       });
@@ -757,7 +786,8 @@
           });
         };
       });
-      U.$('#add-vol').onclick = function () {
+      var addVol = U.$('#add-vol');
+      if (addVol) addVol.onclick = function () {
         BB.ui.modal({
           title: '新增一册',
           body: '<div class="field"><label>册名</label><input type="text" id="nv-name" value="新的一册" data-autofocus></div>',

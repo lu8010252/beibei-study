@@ -13,6 +13,7 @@
   var applying = false, dirty = true, busy = false, pushQueued = false;
   var pushTimer = null, pollTimer = null;
   var baseRev = 0;
+  var appliedRev = -1;      // 已经合并过的服务端版本：版本没变就不再合并、不再重绘页面
   var status = {
     mode: 'off', label: '仅本机', detail: '', rev: 0, lastAt: '',
     server: '', pairRequired: false, devices: {}, deviceName: cfg.deviceName, error: ''
@@ -242,13 +243,26 @@
       if (BB.data && BB.data.invalidate) BB.data.invalidate();
     } finally { applying = false; }
   }
+  /* 只在「内容确实变了」且当前是首页 / 家长中心时才重绘：
+     避开弹窗、输入框和学习流程，并保持滚动位置，避免页面看起来在自动刷新。 */
   function softRefresh() {
     try {
+      if (document.querySelector('#overlay .modal')) return;        // 有弹窗正在填
       var ae = document.activeElement, tag = ae && ae.tagName ? ae.tagName.toLowerCase() : '';
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (ae && ae.isContentEditable) return;
       var h = location.hash || '#/home';
-      if (h.indexOf('#/home') === 0 || h.indexOf('#/parent') === 0) BB.router.dispatch();
+      var ok = h === '#/home' || h.indexOf('#/home?') === 0 || h.indexOf('#/parent') === 0;
+      if (!ok) return;
+      var y = window.pageYOffset || document.documentElement.scrollTop || 0;
+      BB.router.dispatch();
+      window.scrollTo(0, y);
     } catch (e) {}
+  }
+
+  /* 粗比较：内容一致就不写盘、不重绘（题库上千张卡也只在这时才序列化一次） */
+  function sameState(a, b) {
+    try { return JSON.stringify(a) === JSON.stringify(b); } catch (e) { return false; }
   }
 
   /* ---------------- 网络层 ---------------- */
@@ -294,12 +308,20 @@
   function pull(initial) {
     var p = provider();
     return p.pull().then(function (d) {
-      baseRev = Number(d.rev) || 0;
-      status.rev = baseRev;
+      var rev = Number(d.rev) || 0;
+      baseRev = rev;
+      status.rev = rev;
       status.devices = d.devices || {};
       if (d.state && typeof d.state === 'object') {
-        apply(mergeStates(S.get(), d.state));
-        softRefresh();
+        /* 服务端版本没变 = 没有别的设备改过，直接跳过：不合并、不写本地、不重绘 */
+        if (initial || rev !== appliedRev) {
+          var merged = mergeStates(S.get(), d.state);
+          if (initial || !sameState(merged, S.get())) {
+            apply(merged);
+            softRefresh();
+          }
+          appliedRev = rev;
+        }
       }
       if (dirty || initial) return push(false);
       setMode('ok', '已同步', '所有设备共用同一份进度');
@@ -325,6 +347,7 @@
     };
     return p.push(body(baseRev)).then(function (r) {
       baseRev = Number(r.rev) || baseRev;
+      appliedRev = baseRev;      // 刚上传的就是本机内容，下一轮不必再合并重绘
       status.rev = baseRev; status.lastAt = U.now(); dirty = false;
       setMode('ok', '已同步', '所有设备共用同一份进度');
       return done(true);
@@ -336,6 +359,7 @@
         softRefresh();
         return p.push(body(baseRev)).then(function (r) {
           baseRev = Number(r.rev) || baseRev;
+          appliedRev = baseRev;
           status.lastAt = U.now(); dirty = false;
           setMode('ok', '已同步', '已合并其它设备的进度');
           return done(true);

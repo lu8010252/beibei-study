@@ -5,6 +5,8 @@
 
   BB.views.subject = function (ctx) {
     var id = ctx.params.id || '';
+    /* 识字是已开放学科，本身没有独立占位页：直接进今日学习，避免出现「内容尚未开放」 */
+    if (id === 'hanzi') { BB.router.go('/daily', true); return; }
     var s = BB.subjects.get(id);
     if (!s) { BB.router.go('/home', true); return; }
 
