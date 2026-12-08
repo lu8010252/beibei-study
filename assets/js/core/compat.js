@@ -59,6 +59,9 @@
      Java 通过 addJavascriptInterface 注入 window.BeibeiNative。
      网页版没有该对象，所有能力自动回退到浏览器实现，行为不变。 */
   var N = window.BeibeiNative || null;
+  /* 输入法是否已接管键盘（由 Java 回注 __bbTyping 设置）：
+     为 true 时遥控器方向键 / 确定键要留给输入法，页面导航不再抢。 */
+  var inputMode = false;
   var native = (BB.native = {
     available: !!N,
     /* 是否运行在投影 APK 中 */
@@ -99,13 +102,56 @@
       catch (e) { return false; }
     },
     /* 菜单键 / 长按返回：打开原生地址设置页 */
-    settings: function () { native.openSettings(); }
+    settings: function () { native.openSettings(); },
+    /* 告诉原生层「当前有没有输入框聚焦」：电视接了遥控器会被系统当成
+       物理键盘，WebView 聚焦输入框也不会自动弹软键盘，需要原生层主动呼出 */
+    setTyping: function (on) {
+      try { if (N && N.setTyping) N.setTyping(!!on); } catch (e) {}
+    },
+    /* 主动呼出 / 收起系统输入法（输入框上的「确定」键由 Java 层处理） */
+    showKeyboard: function () { try { if (N && N.showKeyboard) N.showKeyboard(); } catch (e) {} },
+    hideKeyboard: function () { try { if (N && N.hideKeyboard) N.hideKeyboard(); } catch (e) {} },
+    /* 输入法是否正在接管键盘 */
+    inputMode: function () { return inputMode; }
   });
 
   /* Java 层统一调用的稳定入口（页面未加载 BB.tv 时安全返回 false） */
   window.__bbKey = function (key) { return native.key(key); };
   window.__bbBack = function () { return native.back(); };
   window.__bbSettings = function () { native.settings(); };
+
+  /* ---------- 4. 输入框焦点 → 原生输入法 ---------- */
+  function isEditable(el) {
+    if (!el || !el.tagName) return false;
+    var t = el.tagName;
+    if (t === 'TEXTAREA' || t === 'SELECT') return true;
+    if (t === 'INPUT') {
+      var ty = String(el.getAttribute('type') || 'text').toLowerCase();
+      return ty !== 'file' && ty !== 'checkbox' && ty !== 'radio'
+        && ty !== 'button' && ty !== 'submit' && ty !== 'reset' && ty !== 'range' && ty !== 'color';
+    }
+    return !!el.isContentEditable;
+  }
+  if (N) {
+    document.addEventListener('focusin', function (e) {
+      try { native.setTyping(isEditable(e.target)); } catch (err) {}
+    }, true);
+    document.addEventListener('focusout', function () {
+      /* 焦点在同一个输入框内移动时也会先 focusout 再 focusin，延后一拍再报 */
+      setTimeout(function () {
+        try { native.setTyping(isEditable(document.activeElement)); } catch (err) {}
+      }, 0);
+    }, true);
+  }
+  /* Java 在呼出 / 收起键盘时回注；输入法接管期间按键交给输入法 */
+  window.__bbTyping = function (on) { inputMode = !!on; };
+  /* Java 在返回键时调用：输入框失焦，遥控器方向键恢复页面导航 */
+  window.__bbBlurInput = function () {
+    try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {}
+    inputMode = false;
+    try { native.setTyping(false); } catch (e) {}
+    return true;
+  };
 
   BB.compat = {
     legacy: legacy, flexGapWorks: flexGapWorks, hasFocusVisible: hasFocusVisible,

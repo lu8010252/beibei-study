@@ -25,8 +25,6 @@ input[type=text]:focus{outline:5px solid #f2b93c;outline-offset:3px}
 .btn:focus{outline:6px solid #ef8350;outline-offset:4px;box-shadow:0 0 0 12px rgba(239,131,80,.22)}
 .btn.pri{background:#2f8f83;border-color:#206b62;color:#fff}
 .btn.pri:focus{outline-color:#f2b93c}
-.keys{margin-top:6px}
-.keys .btn{min-width:86px;text-align:center;font-size:26px;padding:12px 18px}
 .hint{color:#656370;font-size:17px;margin-top:14px;line-height:1.9}
 .kbd{display:inline-block;background:#e6dfd0;border-radius:6px;padding:1px 9px;font-weight:700}
 .info{color:#9a97a1;font-size:15px;margin-top:24px;word-break:break-all}
@@ -49,14 +47,10 @@ input[type=text]:focus{outline:5px solid #f2b93c;outline-offset:3px}
       <button class="btn" data-nav data-put="http://10.0.0.">10.0.0.</button>
       <button class="btn" data-nav data-put="http://">http://</button>
     </div>
-  </div>
-
-  <div class="card">
-    <label>用遥控器直接输入</label>
-    <div class="keys" id="keys"></div>
     <div class="hint">
-      <span class="kbd">↑ ↓ ← →</span> 移动　<span class="kbd">确定</span> 选中 / 输入　<span class="kbd">返回</span> 退出<br>
-      遥控器上的 <span class="kbd">0-9</span> 键在地址框聚焦时可直接打字；装了电视输入法（如 tv-ime）还能用手机扫码输入文字。
+      填好前缀后，遥控器上的 <span class="kbd">0-9</span> 键可直接输入数字；<br>
+      在地址框上按 <span class="kbd wide">确定</span> 会弹出电视自带的输入法，用它输入整段地址也可以；<br>
+      <span class="kbd wide">返回</span> 收起键盘并回到按钮，<span class="kbd">↑ ↓ ← →</span> 在框内移动光标。
     </div>
   </div>
 
@@ -72,27 +66,37 @@ input[type=text]:focus{outline:5px solid #f2b93c;outline-offset:3px}
 <script>
 /* 全部 ES5；不依赖网页站点的任何脚本 */
 (function () {
-  var KEYCHARS = ['1','2','3','4','5','6','7','8','9','.','0',':','/','-','删一格','清空'];
   var url = document.getElementById('url');
   var msg = document.getElementById('msg');
   var info = document.getElementById('info');
-  var keys = document.getElementById('keys');
-
-  KEYCHARS.forEach(function (ch) {
-    var b = document.createElement('button');
-    b.className = 'btn';
-    b.setAttribute('data-nav', '1');
-    b.textContent = ch;
-    b.onclick = function () {
-      if (ch === '删一格') url.value = url.value.slice(0, -1);
-      else if (ch === '清空') url.value = '';
-      else url.value += ch;
-      url.focus();
-    };
-    keys.appendChild(b);
-  });
 
   function native() { return window.BeibeiNative; }
+
+  /* 两种状态要分开：
+     focus —— 地址框有焦点，告诉 Java「数字键交给输入框、确定键可以弹键盘」；
+     ime   —— 系统输入法已经接管，方向键 / 确定键都归输入法，本页不再抢。 */
+  var imeMode = false;
+  function reportFocus(on) {
+    var n = native();
+    if (n && n.setTyping) { try { n.setTyping(!!on); } catch (e) {} }
+  }
+  url.addEventListener('focus', function () { reportFocus(true); });
+  url.addEventListener('blur', function () {
+    imeMode = false;
+    /* 原生层 requestFocus 时可能先 blur 再 refocus 同一个框，延后一拍再判断，
+       否则刚呼出的键盘会被这条「失焦」上报立刻取消。 */
+    setTimeout(function () { reportFocus(document.activeElement === url); }, 0);
+  });
+
+  window.__bbTyping = function (on) { imeMode = !!on; };
+
+  /* Java 在返回键时调用：收起键盘并退出输入状态 */
+  window.__bbBlurInput = function () {
+    try { if (url.blur) url.blur(); } catch (e) {}
+    imeMode = false;
+    reportFocus(false);
+    return true;
+  };
 
   function navItems() {
     return Array.prototype.slice.call(document.querySelectorAll('[data-nav]'));
@@ -102,6 +106,7 @@ input[type=text]:focus{outline:5px solid #f2b93c;outline-offset:3px}
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   }
   function move(dir) {
+    if (imeMode) return false;   // 输入法接管期间，方向键归输入法选候选字
     var list = navItems();
     var cur = document.activeElement;
     if (list.indexOf(cur) < 0) { if (list.length) list[0].focus(); return true; }
@@ -124,12 +129,14 @@ input[type=text]:focus{outline:5px solid #f2b93c;outline-offset:3px}
 
   /* Java dispatchKeyEvent 统一转发到这里 */
   window.__bbKey = function (key) {
+    if (imeMode) return false;
     if (key === 'ArrowUp') return move('up');
     if (key === 'ArrowDown') return move('down');
     if (key === 'ArrowLeft') return move('left');
     if (key === 'ArrowRight') return move('right');
     if (key === 'Enter') {
       var a = document.activeElement;
+      if (a && a.tagName === 'INPUT') return false;   // 输入框交给输入法
       if (a && a.click) { a.click(); return true; }
     }
     return false;
@@ -166,6 +173,7 @@ input[type=text]:focus{outline:5px solid #f2b93c;outline-offset:3px}
 
   /* 键盘事件兜底：网页版预览本页时也能操作 */
   document.addEventListener('keydown', function (e) {
+    if (imeMode) return;         // 交给输入法，本页不抢按键
     var k = e.key;
     if (!k || k === 'Unidentified') {
       var KC = { 19: 'ArrowUp', 20: 'ArrowDown', 21: 'ArrowLeft', 22: 'ArrowRight', 23: 'Enter', 66: 'Enter', 13: 'Enter' };

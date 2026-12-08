@@ -16,6 +16,7 @@ package com.beibei.study;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.os.Build;
@@ -26,6 +27,7 @@ import android.util.Log;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -50,6 +52,13 @@ public class MainActivity extends Activity {
     private WebView web;
     private SharedPreferences prefs;
     private TextToSpeech tts;
+    private InputMethodManager imm;
+    /* fieldFocused：网页里有输入框处于聚焦状态（JS 通过 BeibeiNative.setTyping 上报）。
+       pageTyping：正在用输入法打字（在输入框上按「确定」呼出键盘后置位）。
+       两者为真时遥控器按键都不再被本层吃掉，交给 WebView / 系统输入法。 */
+    private volatile boolean fieldFocused = false;
+    private volatile boolean pageTyping = false;
+    private long imeWarnAt = 0;
     private volatile boolean ttsReady = false;
     private volatile boolean chineseOk = false;
     private boolean inSetup = false;
@@ -69,6 +78,7 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         setContentView(web);
         configureWebView();
+        imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         initTts();
 
         String url = getServerUrl();
@@ -92,7 +102,9 @@ public class MainActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) hideSystemUi();
+        /* 输入法弹出时本窗口会失去/重获焦点，此时再刷一遍 immersive 标志
+           在部分电视 ROM 上会把刚弹出的输入法顶回去，正在输入就跳过。 */
+        if (hasFocus && !pageTyping) hideSystemUi();
     }
 
     /* ---------------- WebView ---------------- */
@@ -115,6 +127,10 @@ public class MainActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         s.setUserAgentString(s.getUserAgentString() + " BeibeiTV/1.0 (projector)");
         web.setBackgroundColor(0xFFF5F2E9);
+        /* 电视端默认不是 touch mode，WebView 不拿焦点时 showSoftInput 会直接失败，
+           输入法就永远弹不出来。这里显式设为可聚焦（含 touch mode）。 */
+        web.setFocusable(true);
+        web.setFocusableInTouchMode(true);
         web.addJavascriptInterface(new Bridge(), "BeibeiNative");
 
         web.setWebViewClient(new WebViewClient() {
@@ -196,6 +212,8 @@ public class MainActivity extends Activity {
         if (u.isEmpty()) { openSetup(); return; }
         inSetup = false;
         inError = false;
+        pageTyping = false;
+        fieldFocused = false;
         lastFailMsg = "";
         runOnUiThread(new Runnable() {
             @Override
@@ -206,6 +224,8 @@ public class MainActivity extends Activity {
     private void openSetup() {
         inSetup = true;
         inError = false;
+        pageTyping = false;
+        fieldFocused = false;
         runOnUiThread(new Runnable() {
             @Override
             public void run() { web.loadUrl(ASSET_SETUP); }
@@ -216,6 +236,8 @@ public class MainActivity extends Activity {
         if (inError) return;
         inError = true;
         inSetup = false;
+        pageTyping = false;
+        fieldFocused = false;
         lastFailUrl = url == null ? getServerUrl() : url;
         lastFailMsg = msg == null ? "页面加载失败" : msg;
         runOnUiThread(new Runnable() {
@@ -295,10 +317,79 @@ public class MainActivity extends Activity {
                 || c == KeyEvent.KEYCODE_SETTINGS;
     }
 
+    private static boolean isOkKey(int c) {
+        return c == KeyEvent.KEYCODE_DPAD_CENTER || c == KeyEvent.KEYCODE_ENTER
+                || c == KeyEvent.KEYCODE_NUMPAD_ENTER;
+    }
+
+    /* 进出输入状态：进入时把「由输入法接管」告知网页，退出时收起键盘并让输入框失焦 */
+    private void setTypingMode(boolean on) {
+        pageTyping = on;
+        if (!on) {
+            hideIme();
+            fieldFocused = false;
+            inject("window.__bbTyping && window.__bbTyping(false);"
+                    + "window.__bbBlurInput && window.__bbBlurInput()", null);
+        } else {
+            inject("window.__bbTyping && window.__bbTyping(true)", null);
+        }
+    }
+
+    /* 主动呼出系统输入法。
+       电视 / 投影插着遥控器时，系统会把设备判定为「有物理键盘」，
+       WebView 拿到焦点也不会自动弹软键盘；SHOW_FORCED 可以绕过这一判断。 */
+    private boolean showIme() {
+        if (web == null) return false;
+        try {
+            if (imm == null) imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm == null) return false;
+            if (!web.hasFocus()) web.requestFocus();
+            boolean ok = imm.showSoftInput(web, InputMethodManager.SHOW_FORCED);
+            if (!ok) ok = imm.showSoftInput(web, InputMethodManager.SHOW_IMPLICIT);
+            Log.i(TAG, "showIme=" + ok);
+            return ok;
+        } catch (Exception e) {
+            Log.w(TAG, "showIme failed: " + e.getMessage());
+            return false;
+        }
+    }
+
+    private void hideIme() {
+        try {
+            if (imm == null) imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null && web != null) imm.hideSoftInputFromWindow(web.getWindowToken(), 0);
+        } catch (Exception ignored) { }
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
         int action = event.getAction();
+
+        /* 已经开始用输入法打字：本层不再拦截任何按键（返回键除外），
+           方向键交给输入法选候选字、确定键交给输入法上屏。 */
+        if (pageTyping) {
+            if (action == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_BACK) {
+                setTypingMode(false);
+                return true;
+            }
+            return super.dispatchKeyEvent(event);
+        }
+
+        /* 输入框聚焦、还没呼出键盘时，按确定＝呼出系统输入法。
+           以前这里把所有按键都吃掉再注入 __bbKey，WebView 收不到原生按键，
+           系统输入法永远不会弹出（电视端输不了地址的主因）。 */
+        if (fieldFocused && action == KeyEvent.ACTION_DOWN && isOkKey(code)) {
+            if (showIme()) { setTypingMode(true); return true; }
+            long now = System.currentTimeMillis();
+            if (now - imeWarnAt > 4000) {
+                imeWarnAt = now;
+                Toast.makeText(this,
+                        "这台电视没有可用的输入法：请到「设置 → 语言与输入法」安装一个，或直接用遥控器数字键输入",
+                        Toast.LENGTH_LONG).show();
+            }
+            return super.dispatchKeyEvent(event);
+        }
 
         if (action == KeyEvent.ACTION_DOWN) {
             if (code == KeyEvent.KEYCODE_BACK) {
@@ -364,6 +455,30 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void openSettings() { openSetup(); }
+
+        /* 网页把「输入框是否聚焦」报上来。聚焦后遥控器按键不再被本层拦截，
+           方向键在框内移动光标、数字键直接输入、确定键呼出输入法。 */
+        @JavascriptInterface
+        public void setTyping(boolean on) {
+            fieldFocused = on;
+            if (!on) pageTyping = false;
+        }
+
+        @JavascriptInterface
+        public void showKeyboard() {
+            fieldFocused = true;
+            pageTyping = true;
+            runOnUiThread(new Runnable() {
+                @Override public void run() { showIme(); }
+            });
+        }
+
+        @JavascriptInterface
+        public void hideKeyboard() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() { hideIme(); }
+            });
+        }
 
         @JavascriptInterface
         public void closeSetup() { loadSite(getServerUrl()); }

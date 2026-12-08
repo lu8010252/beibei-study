@@ -70,6 +70,10 @@
   /* 统一按键入口：DOM 键盘事件与 APK 原生转发都走这里。
      返回 true 表示已处理（Java 层据此决定是否消费）。 */
   function handle(k, e) {
+    /* 系统输入法已接管键盘：方向键归输入法选候选字、确定键归输入法上屏，
+       页面导航一律让路，否则会在输入法背后偷偷挪焦点。 */
+    if (BB.native && BB.native.inputMode && BB.native.inputMode()) return false;
+
     var tag = (e && e.target && e.target.tagName || '').toLowerCase();
     var typing = tag === 'input' || tag === 'textarea' || tag === 'select' ||
                  (e && e.target && e.target.isContentEditable);
