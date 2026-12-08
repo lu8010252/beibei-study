@@ -147,7 +147,7 @@
           '<div class="eyebrow">简单例句</div>' + sents +
         '</div>' +
       '</div>' +
-      '<div class="row" style="justify-content:center;margin-top:22px">' +
+      '<div class="row step-actions" style="justify-content:center;margin-top:22px">' +
         (local.idx > 0 ? '<button class="btn btn-soft" data-prev>' + I('left', 18) + ' 上一个</button>' : '') +
         '<button class="btn btn-lg btn-primary" data-ok data-autofocus>' + I('check', 20) + ' 继续 · 会读</button>' +
         '<button class="btn btn-lg btn-soft" data-no>' + I('close', 18) + ' 不会，加入生字表</button>' +
