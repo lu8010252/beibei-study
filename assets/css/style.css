@@ -459,7 +459,18 @@ body.tv-mode,body.tv-mode *{cursor:none!important}
 .tv-mode .word-row .w-say .ico{width:22px;height:22px}
 .tv-mode .pinyin-btn{padding:12px 22px;font-size:19px}
 .tv-mode .pinyin-btn .ico{width:22px;height:22px}
-.tv-mode .sentence-box{padding:10px 14px;font-size:16px;line-height:1.7}
+.tv-mode .sentence-box{padding:10px 14px;font-size:16px!important;line-height:1.6}
+.tv-mode .sentence-box .rz .rz-py{font-size:10px}
+.tv-mode .step-bar{margin-bottom:10px}
+/* 字卡页进一步压缩：页头+步骤条+字卡头两层标题占高过多，底部继续按钮被挤出屏 */
+.tv-mode .section-head{margin-bottom:10px}
+.tv-mode .section-head .sub{display:none}
+.tv-mode .section-head h2{font-size:22px}
+.tv-mode .eyebrow{font-size:12px;letter-spacing:1px}
+.tv-mode .step-pill{padding:6px 12px;font-size:13px}
+.tv-mode .char-stage{gap:16px}
+.tv-mode .char-hero .big-char{font-size:80px}
+.tv-mode .char-stage + .row{margin-top:10px!important}
 .tv-mode .focusable:focus-visible,.tv-mode button:focus-visible,.tv-mode a:focus-visible,.tv-mode input:focus-visible,.tv-mode select:focus-visible,.tv-mode textarea:focus-visible{
   outline:5px solid var(--accent);outline-offset:4px;box-shadow:0 0 0 9px rgba(239,131,80,.22)
 }
