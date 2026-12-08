@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
     private volatile boolean fieldFocused = false;
     private volatile boolean pageTyping = false;
     private long typingStartedAt = 0;
+    private boolean swPurged = false;
     private long imeWarnAt = 0;
     private volatile boolean ttsReady = false;
     private volatile boolean chineseOk = false;
@@ -132,7 +133,7 @@ public class MainActivity extends Activity {
         s.setBuiltInZoomControls(false);
         s.setDisplayZoomControls(false);
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         s.setUserAgentString(s.getUserAgentString() + " BeibeiTV/1.0 (projector)");
         web.setBackgroundColor(0xFFF5F2E9);
@@ -161,6 +162,13 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView v, String url) {
                 hideSystemUi();
+                /* 投影 WebView 的 ServiceWorker/缓存极顽固（pm clear 都清不掉），
+                   导致服务器更新镜像后仍显示旧界面。原生层不受 SW 影响，这里在页面加载后
+                   注销所有 SW 并清空 CacheStorage，再刷新一次走网络拉新版（每次启动只刷一次）。 */
+                if (!swPurged && url.startsWith("http")) {
+                    swPurged = true;
+                    inject("(function(){try{if(!navigator.serviceWorker)return;navigator.serviceWorker.getRegistrations().then(function(rs){if(!rs||!rs.length)return;rs.forEach(function(r){try{r.unregister()}catch(e){}});try{if(window.caches){caches.keys().then(function(ks){ks.forEach(function(k){caches.delete(k)})})}}catch(e){}setTimeout(function(){try{location.reload()}catch(e){}},400);});}catch(e){}})()", null);
+                }
                 if (url.startsWith("file:///android_asset/setup.html")) {
                     inject("window.__bbSetupInit && window.__bbSetupInit(" + jsq(getServerUrl())
                             + "," + jsq(v.getSettings().getUserAgentString()) + ")", null);

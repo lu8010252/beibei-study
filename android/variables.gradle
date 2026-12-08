@@ -3,6 +3,6 @@ ext {
     appMinSdkVersion = 24
     appCompileSdkVersion = 35
     appTargetSdkVersion = 35
-    appVersionCode = 3
-    appVersionName = '1.0.2'
+    appVersionCode = 4
+    appVersionName = '1.0.3'
 }
