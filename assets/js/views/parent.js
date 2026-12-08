@@ -94,19 +94,12 @@
         '<p class="small muted">如果提供视频，流程是：提取字幕 / 识别文本 → 逐行校对（删脚注碎片、重复字幕、不通顺内容）→ 生成阅读材料。<strong>未经校对的识别结果不会作为正式正文，也不会进入故事库。</strong></p>' +
         '<a class="btn btn-soft" href="#/parent/subtitle">' + I('film', 18) + ' 打开字幕校对</a>' +
       '</div>' +
-      '<div class="card"><div class="eyebrow">零基础起步（推荐）</div><h3 style="margin:6px 0 4px">内置起步字库</h3>' +
-        '<p class="small muted">面向一个字都不认识的孩子：原创整理 41 个最基础高频字（2 册），每字配 2 个真实词语与简单例句，另有 4 篇完整故事（含历史类上、下篇各 14 页）。<strong>可正式使用</strong>，界面会标注「内置起步字库 · 原创整理」；它不是 dhjz/hanzi-study 的数据，也不代表你导入了自己的题库。</p>' +
-        '<button class="btn btn-primary" id="starter-load">' + I('sparkle', 18) + ' 载入起步字库（会替换当前题库与故事）</button></div>' +
       '<div class="card"><div class="eyebrow">参考字库 · 格式适配</div><h3 style="margin:6px 0 4px">hanzi-study 格式入口</h3>' +
         '<p class="small muted">你提到的 <code>dhjz/hanzi-study</code> 用 <code>{w: 汉字, y: 拼音, p: 词语, s: 例句}</code> 约千条、含重复，例句大量超出零基础范围。<strong>本站没有直接拿它当起步字库</strong>；这里只留一个格式适配入口，导入后词语与例句仍需家长逐条校正。</p>' +
         '<div class="field"><label>选择 dataList 文件（.js / .json / .txt）</label><input type="file" id="hzs-file" accept=".js,.json,.txt"></div>' +
         '<div class="field"><label>或直接粘贴内容</label><textarea id="hzs-text" class="mono" placeholder="粘贴 window.dataList = [ ... ] 的内容"></textarea></div>' +
         '<button class="btn btn-soft" id="hzs-import">' + I('upload', 18) + ' 按该格式适配导入（待校正）</button>' +
         '<div class="tiny muted" style="margin-top:10px">适配结果标为「参考字库格式适配 · 待校正」，不会声称内容已校对或已正式导入。</div>' +
-      '</div>' +
-      '<div class="card"><div class="eyebrow">先体验一下</div><h3 style="margin:6px 0 4px">载入演示数据</h3>' +
-        '<p class="small muted">自带一个小样本字库（2 册）与 4 个故事，用于体验完整功能。载入后界面会显著标注「演示数据 · 非正式题库」，<strong>不会被当成你已导入的内容</strong>。</p>' +
-        '<button class="btn btn-yellow" id="demo-load">' + I('sparkle', 18) + ' 载入演示数据（会替换当前题库与故事）</button>' +
       '</div>' +
       '</div>' +
       '<div class="notice warn" style="margin-top:16px"><strong>当前状态：</strong><span id="import-state">' + importStatus() + '</span>　没有提供的题库、故事或视频，本站一律不会声称已导入。</div>';
@@ -393,7 +386,7 @@
       '<div class="card"><div class="eyebrow">学习安排</div>' +
         '<div class="field" style="margin-top:10px"><label>周一至周五 · 每天新字数</label>' +
           '<input type="number" id="set-daily" min="1" max="8" value="' + Number(s.settings.dailyNewCount) + '">' +
-          '<div class="hint">默认 2 个，可由家长调整；改动只影响之后的日子。本周目标 = 每天新字数 × 5。</div></div>' +
+          '<div class="hint">默认 2 个，可由家长调整。当天<strong>还没开始学</strong>时改了立即生效；已经学了一部分则只补足差额、不删孩子看过的字。本周目标 = 每天新字数 × 5。</div></div>' +
         '<button class="btn btn-primary" id="set-daily-save">保存学习安排</button>' +
         '<div class="divider"></div>' +
         '<div class="eyebrow">基础已认识汉字</div>' +
@@ -608,9 +601,6 @@
         '<div class="field"><label>选择备份文件</label><input type="file" id="dt-file" accept=".json"></div>' +
         '<div class="field"><label>或粘贴备份 JSON</label><textarea id="dt-text" class="mono" placeholder="粘贴之前导出的 JSON"></textarea></div>' +
         '<button class="btn btn-primary" id="dt-import">' + I('upload', 18) + ' 恢复备份（覆盖当前）</button></div>' +
-      '<div class="card"><div class="eyebrow">体验</div><h3 style="margin:6px 0">载入演示数据</h3>' +
-        '<p class="small muted">用自带小样本替换当前题库与故事，界面会明确标注「演示数据 · 非正式题库」。</p>' +
-        '<button class="btn btn-yellow" id="dt-demo">' + I('sparkle', 18) + ' 载入演示数据</button></div>' +
       '<div class="card"><div class="eyebrow">清空</div><h3 style="margin:6px 0">清空全部数据</h3>' +
         '<p class="small muted">回到全新未导入状态。此操作不可撤销，请先导出备份。</p>' +
         '<button class="btn btn-danger" id="dt-clear">' + I('trash', 18) + ' 清空全部数据</button></div>' +
@@ -656,7 +646,7 @@
         '<div class="notice info" style="line-height:2;margin-top:10px">' +
           '· 同步跑在你自己的服务器（Docker：静态站点 + <code>/api/state</code>），不接第三方云服务；探测不到服务时自动退回纯本机。<br>' +
           '· 学习进度按字段合并（已学字、生字表、每日 / 周末记录、阅读进度、伙伴、奖励取并集），冲突时以服务器为准并自动重试；每台设备的 TV 模式与语音各自保留。<br>' +
-          '· 内置起步字库为<strong>原创整理</strong>，面向零基础，可正式使用；<code>dhjz/hanzi-study</code> 只在导入页提供格式适配入口，未直接采用其数据。<br>' +
+          '· 本站<strong>不内置示例题库或演示故事</strong>：所有内容都来自你自己导入的字卡与故事，界面不会把任何内容标成「已导入」除非它确实是你给的；<code>dhjz/hanzi-study</code> 只在导入页提供格式适配入口，未直接采用其数据。<br>' +
           '· 拼音 / 数学 / 英语只预留位置、路由与数据空间，内容<strong>尚未开放</strong>，不显示任何虚构内容。' +
         '</div></div>' +
       '<div class="card" style="margin-top:16px"><div class="eyebrow">几个实现上的取舍（可讨论调整）</div>' +
@@ -698,8 +688,6 @@
           BB.ui.toast('已追加 ' + stories.length + ' 个故事'); BB.router.dispatch();
         } catch (e) { BB.ui.toast('导入失败：' + e.message); }
       };
-      U.$('#demo-load').onclick = loadDemo;
-      U.$('#starter-load').onclick = loadStarter;
       attachFile('#hzs-file', '#hzs-text');
       U.$('#hzs-import').onclick = function () {
         var txt = U.$('#hzs-text').value.trim();
@@ -964,7 +952,6 @@
           catch (e) { BB.ui.toast('恢复失败：' + e.message); }
         });
       };
-      U.$('#dt-demo').onclick = loadDemo;
       U.$('#dt-clear').onclick = function () {
         BB.ui.confirm({ title: '清空全部数据？', message: '将回到全新未导入状态，所有内容不可恢复。', danger: true, okText: '确认清空' }).then(function (ok) {
           if (!ok) return;
@@ -972,28 +959,6 @@
         });
       };
     }
-  }
-
-  function loadDemo() {
-    BB.ui.confirm({ title: '载入演示数据？', message: '会用自带小样本替换当前题库与故事，并显著标注为「演示数据 · 非正式题库」。学习记录不清空。', okText: '载入' }).then(function (ok) {
-      if (!ok) return;
-      var r = BB.demo.load();
-      BB.ui.toast('已载入演示数据：' + r.chars + ' 字 / ' + r.stories + ' 个故事');
-      BB.router.dispatch();
-    });
-  }
-
-  function loadStarter() {
-    BB.ui.confirm({
-      title: '载入内置起步字库？',
-      message: '会用品面向零基础的原创起步字库（41 字 · 2 册 · 4 篇完整故事）替换当前题库与故事。它<strong>不是</strong> dhjz/hanzi-study 的数据，也不代表你导入了自己的题库；学习记录不清空。',
-      okText: '载入起步字库'
-    }).then(function (ok) {
-      if (!ok) return;
-      var r = BB.starter.load();
-      BB.ui.toast('已载入起步字库：' + r.chars + ' 字 / ' + r.stories + ' 篇故事（原创整理）');
-      BB.router.dispatch();
-    });
   }
 
   /* ================= 入口 ================= */

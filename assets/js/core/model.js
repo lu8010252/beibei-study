@@ -73,30 +73,69 @@
   /* ---------- 每日学习 ---------- */
   function dayKey(d) { return U.dateKey(d); }
 
-  function planChars(s) {
+  function planChars(s, keep) {
     var known = new Set(U.uniq(s.baselineKnown.concat(Object.keys(s.learnedHere))));
-    var cards = D.allCards().filter(function (x) { return !known.has(x.card.char); });
     var n = U.clamp(Number(s.settings.dailyNewCount) || 2, 1, 8);
-    return U.uniq(cards.slice(0, n).map(function (x) { return x.card.char; }));
+    var out = [];
+    /* keep：已经排进当天且孩子可能已经看过的字，优先保留，避免调大数量时顺序全乱 */
+    (keep || []).forEach(function (ch) {
+      if (out.length < n && !known.has(ch) && out.indexOf(ch) < 0) out.push(ch);
+    });
+    D.allCards().forEach(function (x) {
+      if (out.length >= n) return;
+      var ch = x.card.char;
+      if (known.has(ch) || out.indexOf(ch) >= 0) return;
+      out.push(ch);
+    });
+    return out;
+  }
+
+  /* 当天是否已经动过（看过卡片 / 打过标记 / 勾过步骤） */
+  function dayStarted(rec) {
+    if (!rec) return false;
+    if (Object.keys(rec.marks || {}).length) return true;
+    return ['new', 'reading', 'wordReview', 'sentenceReview'].some(function (x) {
+      return !!(rec.steps && rec.steps[x]);
+    });
   }
 
   function ensureDay(date) {
     var s = st();
     date = date || new Date();
     var k = dayKey(date);
+    var n = U.clamp(Number(s.settings.dailyNewCount) || 2, 1, 8);
     if (!s.days[k]) {
       s.days[k] = {
-        date: k, newChars: planChars(s),
+        date: k, newChars: planChars(s), planCount: n,
         steps: { new: false, reading: false, wordReview: false, sentenceReview: false },
         marks: {}, recommendation: null, completedAt: '', reward: 0
       };
       S.save();
-    } else if ((!s.days[k].newChars || !s.days[k].newChars.length) && D.bankCharCount() > 0 && !s.days[k].completedAt) {
-      /* 题库是当天后来才导入的：重新生成计划，避免空计划卡死 */
-      s.days[k].newChars = planChars(s);
-      S.save();
+      return s.days[k];
     }
-    return s.days[k];
+
+    var rec = s.days[k];
+    if (rec.completedAt) return rec;       // 已完成的日子不再改，保留历史
+
+    var hasChars = rec.newChars && rec.newChars.length;
+    var need = (rec.planCount !== n) || !hasChars;
+
+    if (!need) return rec;
+
+    if (!hasChars) {
+      /* 题库是当天后来才导入 / 之前没有计划：直接按当前设置生成 */
+      rec.newChars = planChars(s);
+    } else if (!dayStarted(rec)) {
+      /* 还没开始学：家长改了每日字数就按新数量重排，今天的首页 / 学习立刻跟着变 */
+      rec.newChars = planChars(s);
+    } else if (n > rec.newChars.length) {
+      /* 已经开始学了又调大：保留已学的字，只补足差额 */
+      rec.newChars = planChars(s, rec.newChars);
+    }
+    /* 调小且已开始：保留原有字，不丢孩子已看过的记录（改动只影响之后的日子） */
+    rec.planCount = n;
+    S.save();
+    return rec;
   }
 
   /* 统一标记一个条目（单字 / 词语 / 句子），「不会」时写入生字表 */

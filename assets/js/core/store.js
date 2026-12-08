@@ -35,6 +35,27 @@
   var state = null;
   var listeners = [];
 
+  /* 内置演示数据已下线：清掉历史遗留的演示故事 / 演示题库（含指向它们的阅读进度与推荐），
+     幂等，每次加载或同步后都会跑一遍，旧设备也不会再把演示内容带回来。 */
+  function purgeDemo(s) {
+    var gone = {};
+    if (Array.isArray(s.stories)) {
+      s.stories = s.stories.filter(function (x) {
+        if (x && x.source === 'demo') { gone[x.id] = 1; return false; }
+        return true;
+      });
+    }
+    if (s.bank && s.bank.source === 'demo') {
+      s.bank = { volumes: [], source: 'none', importedAt: '' };
+    }
+    if (s.reading) Object.keys(gone).forEach(function (id) { delete s.reading[id]; });
+    Object.keys(s.days || {}).forEach(function (k) {
+      var rec = s.days[k];
+      if (rec && rec.recommendation && gone[rec.recommendation.storyId]) rec.recommendation = null;
+    });
+    return gone;
+  }
+
   function fill(s) {
     var d = defaults();
     for (var k in d) if (!(k in s)) s[k] = d[k];
@@ -46,6 +67,7 @@
     ['stories', 'subtitleDrafts', 'baselineKnown', 'unknown', 'partners'].forEach(function (k) { if (!Array.isArray(s[k])) s[k] = []; });
     ['learnedHere', 'days', 'weekends', 'reading', 'subjects'].forEach(function (k) { if (!s[k] || typeof s[k] !== 'object') s[k] = {}; });
     s.version = VERSION;
+    purgeDemo(s);
     return s;
   }
 

@@ -1,7 +1,7 @@
 /* 离线缓存：只在 HTTPS 或 localhost 下由浏览器注册（浏览器安全策略要求）。
    局域网纯 HTTP 访问时不会注册，站点仍完全可用，只是没有离线缓存。
    同步接口 /api/* 一律不缓存，进度始终以服务器为准。 */
-var CACHE = 'beibei-v9';
+var CACHE = 'beibei-v10';
 var ASSETS = [
   './', './index.html', './manifest.webmanifest',
   './assets/css/style.css', './assets/css/legacy.css',
@@ -12,7 +12,7 @@ var ASSETS = [
   './assets/js/core/azure.js', './assets/js/core/speech.js', './assets/js/core/pinyin.js', './assets/js/core/sprites.js',
   './assets/js/core/ui.js', './assets/js/core/router.js', './assets/js/core/tv.js',
   './assets/js/data/schema.js', './assets/js/core/model.js',
-  './assets/js/data/demo.js', './assets/js/data/starter.js', './assets/js/data/subjects.js',
+  './assets/js/data/subjects.js',
   './assets/js/views/home.js', './assets/js/views/daily.js', './assets/js/views/review.js',
   './assets/js/views/reading.js', './assets/js/views/unknown.js', './assets/js/views/learned.js',
   './assets/js/views/partners.js', './assets/js/views/parent.js', './assets/js/views/subject.js',

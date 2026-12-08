@@ -42,23 +42,10 @@
 
   function banner() {
     var s = S.get();
-    if (s.bank.source === 'demo') {
-      return '<div class="notice warn" style="margin-bottom:18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">' +
-        '<span style="flex:1"><strong>演示数据 · 非正式题库</strong>　当前显示的是自带的小样本字库与故事，仅用于体验功能，不代表你已导入任何内容。</span>' +
-        '<a class="btn btn-sm btn-soft" href="#/parent/import">去导入我的内容</a></div>';
-    }
-    if (s.bank.source === 'starter') {
-      return '<div class="notice info" style="margin-bottom:18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">' +
-        '<span style="flex:1"><strong>内置起步字库 · 原创整理</strong>　面向零基础孩子的 ' + BB.data.bankCharCount() +
-        ' 个基础字与 ' + s.stories.length + ' 篇完整故事，可正式使用；<strong>不是</strong> dhjz/hanzi-study 的数据，也不代表你导入了自己的题库。</span>' +
-        '<a class="btn btn-sm btn-soft" href="#/parent/import">导入我的题库与故事</a></div>';
-    }
     if (s.bank.source === 'none' || !s.bank.volumes.length) {
       return '<div class="notice info" style="margin-bottom:18px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">' +
-        '<span style="flex:1;min-width:220px"><strong>还没有导入题库</strong>　本站不会虚构或声称已导入内容。零基础可直接用内置起步字库，或导入你自己的题库与故事。</span>' +
-        '<button class="btn btn-sm btn-primary" id="banner-starter">用起步字库开始</button>' +
-        '<button class="btn btn-sm btn-soft" id="banner-demo">体验演示数据</button>' +
-        '<a class="btn btn-sm btn-soft" href="#/parent/import">打开导入入口</a></div>';
+        '<span style="flex:1;min-width:220px"><strong>还没有导入题库</strong>　本站不会虚构或声称已导入内容，请到家长中心导入你自己的字卡与故事。</span>' +
+        '<a class="btn btn-sm btn-primary" href="#/parent/import">导入题库与故事</a></div>';
     }
     return '';
   }
@@ -116,18 +103,6 @@
           '<main class="view"><div class="container">' + banner() + content + '</div></main>' +
           dock(opts.active || 'home', st) +
         '</div>';
-      var demoBtn = U.$('#banner-demo');
-      if (demoBtn) demoBtn.onclick = function () {
-        var r = BB.demo.load();
-        BB.ui.toast('已载入演示数据：' + r.chars + ' 字 / ' + r.stories + ' 个故事（非正式题库）');
-        BB.router.dispatch();
-      };
-      var starterBtn = U.$('#banner-starter');
-      if (starterBtn) starterBtn.onclick = function () {
-        var r = BB.starter.load();
-        BB.ui.toast('已载入内置起步字库：' + r.chars + ' 字 / ' + r.stories + ' 篇故事（原创整理）');
-        BB.router.dispatch();
-      };
       var syncBtn = U.$('#sync-pill');
       if (syncBtn) syncBtn.onclick = function () { BB.router.go('/parent/sync'); };
       var tvBtn = U.$('#tv-toggle');

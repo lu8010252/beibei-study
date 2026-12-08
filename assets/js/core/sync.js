@@ -111,7 +111,11 @@
       r.steps[k] = !!((l.steps && l.steps[k]) || (remote && remote.steps && remote.steps[k]));
     });
     r.marks = mergeMarks(l.marks, remote && remote.marks);
-    r.newChars = arr(remote && remote.newChars).length ? arr(remote.newChars).slice() : arr(l.newChars).slice();
+    /* 新字计划取「更完整」的一方：避免刚按新设置重排到 3 个，却被服务端旧的 2 个覆盖 */
+    var rn = arr(remote && remote.newChars), ln = arr(l.newChars);
+    r.newChars = rn.length >= ln.length ? rn.slice() : ln.slice();
+    r.planCount = Math.max(Number((remote && remote.planCount) || 0),
+                           Number(l.planCount || 0), r.newChars.length);
     r.completedAt = earlier(l.completedAt, remote && remote.completedAt);
     r.reward = maxNum(l.reward, remote && remote.reward);
     r.recommendation = (remote && remote.recommendation) || l.recommendation || null;
@@ -170,7 +174,10 @@
     out.settings = st;
 
     out.bank = preferBank(a.bank, b.bank);
-    out.stories = unionById(b.stories, a.stories);
+    /* 内置演示数据已下线：并集时也剔除，避免旧设备 / 旧备份把演示故事推回来 */
+    out.stories = unionById(b.stories, a.stories).filter(function (x) {
+      return x && x.source !== 'demo';
+    });
     out.subtitleDrafts = unionById(b.subtitleDrafts, a.subtitleDrafts);
     out.baselineKnown = U.uniq(arr(a.baselineKnown).concat(arr(b.baselineKnown)));
     out.introSeen = !!(a.introSeen || b.introSeen);
