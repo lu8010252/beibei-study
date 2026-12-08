@@ -473,8 +473,11 @@ body.tv-mode,body.tv-mode *{cursor:none!important}
 .tv-mode .char-stage + .row{margin-top:10px!important}
 /* 字卡底部操作按钮固定在 dock 上方，始终可见可点（不再被挤出屏）；
    内容可滚动，view 预留底部空间避免被遮挡。 */
-.tv-mode .view{padding-bottom:170px}
-.tv-mode .step-actions{position:fixed;left:0;right:0;bottom:80px;z-index:45;display:flex;justify-content:center;gap:14px;padding:10px 16px;margin-top:0!important;background:linear-gradient(rgba(250,246,238,0),rgba(250,246,238,.97) 40%)}
+.tv-mode .view{padding-bottom:100px}
+/* 字卡主体限高内部滚动，底部按钮回到文档流自然可见：一屏且无遮挡 */
+.tv-mode .char-stage{max-height:calc(100vh - 360px);overflow-y:auto;align-content:start}
+.tv-mode .step-actions{position:static;margin-top:10px!important;background:none;padding:10px 0}
+.tv-mode .step-actions + .notice{display:none}
 .tv-mode .sentence-box{line-height:1.45}
 .tv-mode .sentence-box .rz .rz-py{font-size:9px}
 .tv-mode .char-hero .big-char{font-size:64px}
