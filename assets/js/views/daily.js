@@ -41,7 +41,7 @@
     return '<button class="pinyin-btn" data-say="' + U.esc(text) + '">' + I('sound', 17) + U.esc(py || '听读音') + '</button>';
   }
   function sentenceHtml(text) {
-    return '<div class="sentence-box" style="font-size:22px">' + BB.pinyin.html(text, D.knownSet(), S.get().settings.pinyinMode) +
+    return '<div class="sentence-box">' + BB.pinyin.html(text, D.knownSet(), S.get().settings.pinyinMode) +
       '</div><div class="tiny muted" style="margin-top:6px">点句子里的字可以听读音；橙色拼音是题库外的字。</div>';
   }
   function bindSays(root) {

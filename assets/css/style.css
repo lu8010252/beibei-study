@@ -475,7 +475,7 @@ body.tv-mode,body.tv-mode *{cursor:none!important}
    内容可滚动，view 预留底部空间避免被遮挡。 */
 .tv-mode .view{padding-bottom:100px}
 /* 字卡主体限高内部滚动，底部按钮回到文档流自然可见：一屏且无遮挡 */
-.tv-mode .char-stage{max-height:calc(100vh - 360px);overflow-y:auto;align-content:start}
+.tv-mode .char-stage{max-height:calc(100vh - 440px);overflow-y:auto;align-content:start}
 .tv-mode .step-actions{position:static;margin-top:10px!important;background:none;padding:10px 0}
 .tv-mode .step-actions + .notice{display:none}
 .tv-mode .sentence-box{line-height:1.45}
