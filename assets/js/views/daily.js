@@ -37,6 +37,12 @@
       (sub ? '<div class="sub">' + sub + '</div>' : '') + '</div>' +
       '<a class="btn btn-sm btn-ghost" href="#/home">' + I('home', 16) + ' 回地图</a></div>';
   }
+  /* 步骤页紧凑顶栏：步骤条与内层标题已说明当前步骤，这里只保留日期与回地图，
+     避免「认识新字」在大标题 / 步骤条 / 内层小标题里重复出现、挤占垂直空间。 */
+  function slimHead() {
+    return '<div class="section-head slim-head"><div class="eyebrow">今日探险 · ' + U.formatCN() + '</div>' +
+      '<a class="btn btn-sm btn-ghost" href="#/home">' + I('home', 16) + ' 回地图</a></div>';
+  }
   function pinyinButton(py, text) {
     return '<button class="pinyin-btn" data-say="' + U.esc(text) + '">' + I('sound', 17) + U.esc(py || '听读音') + '</button>';
   }
@@ -381,7 +387,7 @@
     }
     if (step === 'overview') { renderOverview(rec); return; }
 
-    var shell = headline(META[step].label, META[step].desc) + stepBar(rec, step, allDone) +
+    var shell = slimHead() + stepBar(rec, step, allDone) +
       '<div id="daily-body"></div>';
     BB.app.render(shell, { active: 'daily', title: '今日学习 · ' + META[step].label });
     var root = U.$('#daily-body');

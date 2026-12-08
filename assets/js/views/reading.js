@@ -6,7 +6,9 @@
   var R = null;
 
   function headline(title, sub, back) {
-    return '<div class="section-head"><div><div class="eyebrow">故事岛</div><h2>' + U.esc(title) + '</h2>' +
+    /* 故事岛首页标题本身就是「故事岛」，与固定 eyebrow 重复，此时不渲染 eyebrow */
+    var eb = (title === '故事岛') ? '' : '<div class="eyebrow">故事岛</div>';
+    return '<div class="section-head"><div>' + eb + '<h2>' + U.esc(title) + '</h2>' +
       (sub ? '<div class="sub">' + sub + '</div>' : '') + '</div>' +
       '<a class="btn btn-sm btn-ghost" href="#' + (back || '/reading') + '">' + I('left', 16) + ' 返回</a></div>';
   }
@@ -308,8 +310,9 @@
         step: ctx.query.step || 'reading'
       }
     };
-    BB.app.render(headline('阅读 · ' + part.title, U.esc(story.title), '/reading/' + encodeURIComponent(story.id)) +
-      '<div id="reader-root"></div>', { active: 'reading', title: story.title });
+    /* 阅读器自带 reader-top（返回 + 标题 + 页码），不再额外渲染外层 headline，
+       避免两层头部与两个返回按钮挤占正文空间。 */
+    BB.app.render('<div id="reader-root"></div>', { active: 'reading', title: story.title });
     renderReader();
   };
 })();

@@ -496,6 +496,12 @@ body.tv-mode,body.tv-mode *{cursor:none!important}
 /* 用户要求：去掉右下角遥控器使用方法提示 */
 .tv-hint{display:none!important}
 
+/* 步骤页紧凑顶栏：去掉与步骤条/内层标题重复的大标题后，顶栏只剩一行 eyebrow + 回地图 */
+.slim-head{margin-bottom:8px}
+.slim-head .eyebrow{margin:0}
+/* 顶栏瘦身腾出约 40px，放宽字卡主体限高，让词语与例句尽量完整显示、减少内部滚动 */
+.tv-mode .char-stage{max-height:calc(100vh - 400px)}
+
 /* ---------- 响应式 ---------- */
 @media (max-width:900px){
   .hero{grid-template-columns:1fr}
