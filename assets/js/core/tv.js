@@ -44,7 +44,9 @@
       if (list.length) { try { list[0].focus(); } catch (e) {} return true; }
       return false;
     }
-    var best = null, bestScore = Infinity;
+    /* 收集主轴方向上的候选：along=沿方向距离，cross=交叉轴偏移 */
+    var vertical = (dir === 'up' || dir === 'down');
+    var cands = [];
     list.forEach(function (e) {
       if (e === cur) return;
       var c = center(e), dx = c.x - from.x, dy = c.y - from.y;
@@ -54,8 +56,21 @@
       else if (dir === 'up') { along = -dy; cross = Math.abs(dx); }
       else { along = dy; cross = Math.abs(dx); }
       if (along <= 6) return;
-      var score = along + cross * 1.8;
-      if (score < bestScore) { bestScore = score; best = e; }
+      cands.push({ e: e, along: along, cross: cross });
+    });
+    if (!cands.length) return false;
+    /* 同轴优先：只在「基本同一行/列」的候选里选最近的，
+       避免向右时被下方元素抢走（用户反馈「向右变成向下」）。
+       交叉轴容差取当前元素在交叉轴上的尺寸。 */
+    var tol = vertical ? from.r.width : from.r.height;
+    var minCross = Infinity;
+    cands.forEach(function (c) { if (c.cross < minCross) minCross = c.cross; });
+    var limit = minCross + tol;
+    var best = null, bestScore = Infinity;
+    cands.forEach(function (c) {
+      if (c.cross > limit) return;
+      var score = c.along + c.cross * 1.8;
+      if (score < bestScore) { bestScore = score; best = c.e; }
     });
     if (best) { best.focus(); return true; }
     return false;
@@ -116,15 +131,11 @@
       if (e && e.repeat) return true;  // 长按连发不重复提交
       var a = document.activeElement;
       if (!a || a === document.body) return false;
-      /* 旧 WebView 里 BUTTON / role=button 按确定键不会自动 click，
-         这里主动触发并阻止默认，避免「没反应」或「触发两次」。 */
-      if (a.tagName === 'BUTTON' || a.getAttribute('role') === 'button' ||
-          (a.hasAttribute && a.hasAttribute('tabindex'))) {
-        if (e && e.preventDefault) e.preventDefault();
-        a.click();
-        return true;
-      }
-      /* a[href] 保留浏览器原生的 Enter 激活（含 hash 路由跳转） */
+      /* 旧 WebView 里 BUTTON / role=button / a[href] 按确定键都不会可靠触发，
+         统一主动 click 并阻止默认。a[href] 走 hash 路由，click 同样生效。
+         修复「首页开始今日学习 / 故事岛 / 底部导航栏选中却点不了」。 */
+      if (e && e.preventDefault) e.preventDefault();
+      if (a.click) { a.click(); return true; }
     }
     return false;
   }
