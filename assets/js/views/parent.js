@@ -86,7 +86,69 @@
       '<div class="card soft" style="margin-top:16px"><div class="eyebrow">一开始就走对的流程</div>' +
         '<div class="notice info" style="margin-top:10px">① 导入题库（册 / 字卡）→ ② 导入故事正文与配图（可含历史类）→ ③ 如有视频，先提取并校对字幕再生成阅读材料 → ④ 在学习设置里调整每天新字数、勾选基础已认识汉字 → ⑤ 回到首页开始学习。</div>' +
         '<div class="tiny muted">未导入的题库、故事或视频，界面会显示明确的导入入口，绝不会显示成「已导入」。</div>' +
-      '</div>';
+      '</div>' +
+      reviewPanel();
+  }
+
+  /* ================= 本周复习成绩 ================= */
+  function reviewPanel() {
+    var s = S.get();
+    var wk = U.weekKey(new Date());
+    var rec = s.weekends[wk];
+    var out = '<div class="card" style="margin-top:16px"><div class="spread">' +
+      '<div class="eyebrow">本周复习成绩（' + U.esc(wk) + '）</div>' +
+      '<a class="btn btn-sm btn-ghost" href="#/review">' + I('target', 16) + ' 打开复习</a></div>';
+
+    if (!rec) {
+      out += '<div class="notice" style="margin-top:10px">本周还没有生成复习。周一至周五学完新字后，周末打开「周末复习」会按本周全部新字新词自动出题。</div></div>';
+    } else {
+      var rep = O.reviewReport(rec);
+      out += '<div class="row tight" style="margin:10px 0">' +
+        (rec.completedAt ? '<span class="chip green">已完成</span>' : (rep.answered ? '<span class="chip yellow">进行中 ' + rep.answered + '/' + rep.total + '</span>' : '<span class="chip">未开始</span>')) +
+        '<span class="chip">' + rep.total + ' 题</span>' +
+        '<span class="chip">新字 ' + (rec.chars || []).length + ' · 新词 ' + (rec.words || []).length + '</span>' +
+        (rep.acc == null ? '' : '<span class="chip brand">正确率 ' + rep.acc + '%</span>') +
+        '</div>';
+
+      if (rep.objTotal) {
+        var phaseName = { 1: '听音选字', 2: '听词选词', 3: '选词语', 4: '选词填空' };
+        out += '<div class="row tight" style="margin-bottom:8px">' + [1, 2, 3, 4].filter(function (p) {
+          return rep.byPhase[p] && rep.byPhase[p].obj;
+        }).map(function (p) {
+          var c = rep.byPhase[p], pct = Math.round(c.right / c.obj * 100);
+          return '<span class="chip ' + (pct >= 85 ? 'green' : (pct >= 65 ? 'yellow' : 'red')) + '">' + phaseName[p] + ' ' + c.right + '/' + c.obj + '</span>';
+        }).join('') + '</div>' +
+          '<div class="progress thin"><i style="width:' + rep.acc + '%"></i></div>' +
+          '<div class="small" style="margin-top:8px">客观题答对 <strong>' + rep.right + ' / ' + rep.objTotal + '</strong> 题，评级：<strong>' + U.esc(rep.grade) + '</strong></div>' +
+          (rep.wrongList.length
+            ? '<div class="notice warn" style="margin-top:12px;text-align:left"><strong>答错的字词：</strong>' +
+                rep.wrongList.map(function (w) { return U.esc(w.text); }).join('、') + '</div>'
+            : '<div class="notice info" style="margin-top:12px;text-align:left">客观题没有答错。</div>');
+      } else {
+        out += '<div class="notice" style="margin-top:10px">这套复习是老版本记录，没有客观题成绩；下一次复习开始会记录正确率。</div>';
+      }
+
+      if (rep.unknown.length) {
+        out += '<div class="notice" style="margin-top:10px;text-align:left">孩子主动标了「不会」的 ' + rep.unknown.length + ' 个字词（已进生字表）：' +
+          rep.unknown.map(U.esc).join('、') + '</div>';
+      }
+      out += '</div>';
+    }
+
+    /* 最近几周趋势：家长能看出是进步还是原地打转 */
+    var keys = Object.keys(s.weekends || {}).sort().reverse().slice(0, 8);
+    if (keys.length) {
+      out += '<div class="card" style="margin-top:16px"><div class="eyebrow">最近 ' + keys.length + ' 周复习记录</div>' +
+        '<div style="margin-top:8px">' + keys.map(function (k) {
+          var r = s.weekends[k], p = O.reviewReport(r);
+          var st = r.completedAt ? '已完成' : (p.answered ? '进行中' : '未开始');
+          return '<div class="spread small" style="padding:8px 0;border-bottom:1px solid var(--line)">' +
+            '<span><strong>' + U.esc(k) + '</strong> · ' + p.total + ' 题 · ' + st + '</span>' +
+            '<span>' + (p.acc == null ? '<span class="muted">无客观题</span>' : '<strong>' + p.acc + '%</strong>（' + p.right + '/' + p.objTotal + '）') + '</span></div>';
+        }).join('') + '</div>' +
+        '<div class="tiny muted" style="margin-top:10px">正确率只统计有标准答案的选择题；孩子点「我不会」的题算答错，并把那个字词写进生字表。</div></div>';
+    }
+    return out;
   }
 
   /* ================= 导入入口 ================= */
@@ -647,8 +709,10 @@
         '· 展示累计已认识汉字、本站新增识字量、完成学习天数、本周目标与已学字列表。<br>' +
         '· 等级从 1 开始，仅按本站新学字数增长；基础已认识汉字不计入升级。<br><br>' +
         '<strong>周末复习</strong><br>' +
-        '· 周六、周日共用一套复习，覆盖本周全部新字与新词，约 30 题（按实际内容调整）。<br>' +
-        '· 顺序：单字认读 → 词语认读 → 选择正确词语组合 → 短句选词填空。<br>' +
+        '· 周六、周日共用一套复习，覆盖本周新字与新词；每天 3 字时约 37 题（认字全部覆盖，认词最多 8 题）。<br>' +
+        '· 四关都带判分：<strong>听音选字</strong>（听读音选字，4 选 1）→ <strong>听词选词</strong>（听读音选词）→ <strong>选择正确词语组合</strong> → <strong>短句选词填空</strong>；干扰项已排除同音字词，听音不会分不出。<br>' +
+        '· 每题必须选一个才能下一题；点「我不会」记为答错，并把该字词写进生字表；听不到声音可点「看拼音提示」（会记为用了提示）。<br>' +
+        '· 做完给成绩单：总正确率、评级、每关对几题、答错的字词清单；家长中心「总览」可看最近 8 周正确率趋势。<br>' +
         '· 一题中不同词语可分别标记「不会」；进度随时保存，周六没做完周日继续；周六完成周日显示已完成。<br>' +
         '· 可再练一遍，但整个周末只发放一次任务奖励。<br><br>' +
         '<strong>阅读系统</strong><br>' +

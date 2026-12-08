@@ -341,60 +341,98 @@
     return out;
   }
 
+  /* 去声调：听音题里读音相同的字 / 词不能当干扰项，否则听到的音分不出是哪个 */
+  function plainPy(py) {
+    return String(py || '').toLowerCase()
+      .replace(/[āáǎà]/g, 'a').replace(/[ōóǒò]/g, 'o').replace(/[ēéěè]/g, 'e')
+      .replace(/[īíǐì]/g, 'i').replace(/[ūúǔù]/g, 'u').replace(/[ǖǘǚǜü]/g, 'v')
+      .replace(/[^a-z]/g, '');
+  }
+  /* pool 里可以是字符串（汉字）或 {text, pinyin}（词语）；排除答案本身与同音项 */
+  function pickDistractors(pool, keepText, keepPy, n, seed) {
+    var bad = pool.filter(function (x) {
+      var t = typeof x === 'string' ? x : x.text;
+      var py = (typeof x === 'string' || x.pinyin == null) ? D.charPinyin(t) : x.pinyin;
+      return t !== keepText && plainPy(py) !== keepPy;
+    });
+    return U.shuffle(bad, seed).slice(0, n).map(function (x) { return typeof x === 'string' ? x : x.text; });
+  }
+
   function buildReview(d) {
     var info = weekInfo(d);
     var seed = 'review-' + info.key;
     var qs = [], n = 0;
     function q(o) { o.id = 'q' + (++n); qs.push(o); return o; }
 
-    /* 阶段 1 · 单字认读 */
-    info.chars.forEach(function (ch) {
-      q({ phase: 1, type: 'char', main: ch, pinyin: D.charPinyin(ch), words: [ch], title: '这个字念什么？' });
+    /* 阶段 1 · 听音选字（客观题）：播放读音，从 4 个字里选出听到的那个。
+       题库太小凑不出干扰项时 options 留空，前端自动降级为自评式「认识 / 不认识」。 */
+    var charPool = U.uniq(info.chars.concat(D.bankChars()));
+    var p1 = info.chars.length > 20 ? U.shuffle(info.chars, seed + '-p1').slice(0, 20) : info.chars.slice();
+    p1.forEach(function (ch, i1) {
+      var py = D.charPinyin(ch);
+      var opts = U.shuffle(U.uniq([ch].concat(pickDistractors(charPool, ch, plainPy(py), 3, seed + '-d1-' + i1))), seed + '-o1-' + i1);
+      q({
+        phase: 1, type: 'listen-char', answer: ch, pinyin: py,
+        options: opts.length >= 2 ? opts : [],
+        words: [ch], title: '听一听，选出你听到的字'
+      });
     });
 
-    /* 阶段 2 · 词语认读（一题含多个词，可分别标记「不会」） */
-    var w = info.words.slice();
-    for (var i = 0; i < w.length; i += 3) {
-      var group = w.slice(i, i + 3);
-      q({ phase: 2, type: 'words', words: group.map(function (x) { return x.text; }), wordMeta: group, title: '读一读，把不认识的词标出来' });
-    }
+    /* 阶段 2 · 听词选词（客观题）：播放词语读音，从 4 个词里选出听到的那个 */
+    var wordPool = [], wseen = {};
+    info.words.forEach(function (x) { if (!wseen[x.text]) { wseen[x.text] = 1; wordPool.push(x); } });
+    D.allWords().forEach(function (x) { if (!wseen[x.text]) { wseen[x.text] = 1; wordPool.push(x); } });
+    var p2 = U.shuffle(info.words.slice(), seed + '-p2').slice(0, Math.min(info.words.length, 8));
+    p2.forEach(function (w, i2) {
+      var py = w.pinyin || BB.pinyin.line(w.text);
+      var opts = U.shuffle(U.uniq([w.text].concat(pickDistractors(wordPool, w.text, plainPy(py), 3, seed + '-d2-' + i2))), seed + '-o2-' + i2);
+      q({
+        phase: 2, type: 'listen-word', answer: w.text, pinyin: py,
+        options: opts.length >= 2 ? opts : [],
+        words: [w.text], title: '听一听，选出你听到的词'
+      });
+    });
 
-    /* 阶段 3 · 选择正确词语组合 */
+    /* 阶段 3 · 选择正确词语组合（该字没有词语时不硬凑，跳过这一题） */
     var p3chars = U.shuffle(info.chars, seed + '-p3').slice(0, 6);
     var allWordTexts = info.words.map(function (x) { return x.text; });
     p3chars.forEach(function (ch, idx) {
-      var own = info.words.filter(function (x) { return x.char === ch && x.text.indexOf(ch) >= 0; });
-      var correct = (own[0] || { text: ch }).text;
-      var distract = U.shuffle(allWordTexts.filter(function (t) { return t.indexOf(ch) < 0; }), seed + '-d3-' + idx).slice(0, 3);
-      var opts = U.shuffle(U.uniq([correct].concat(distract)), seed + '-o3-' + idx).slice(0, 4);
-      if (opts.indexOf(correct) < 0) opts[0] = correct;
+      var own = info.words.filter(function (x) { return x.char === ch && x.text.indexOf(ch) >= 0 && x.text !== ch; });
+      if (!own.length) return;
+      var correct = own[0].text;
+      var distract = U.shuffle(allWordTexts.filter(function (t) { return t.indexOf(ch) < 0 && t !== correct; }), seed + '-d3-' + idx).slice(0, 3);
+      var opts = U.shuffle(U.uniq([correct].concat(distract)), seed + '-o3-' + idx);
+      if (opts.length < 2) return;
       q({ phase: 3, type: 'choose', main: ch, pinyin: D.charPinyin(ch), answer: correct, options: opts, words: opts, title: '哪个词里有「' + ch + '」？' });
     });
 
-    /* 阶段 4 · 短句选词填空 */
-    var pool = U.shuffle(sentencesPool(info.chars), seed + '-p4').slice(0, 6);
+    /* 阶段 4 · 短句填空：优先填词语；句子不含本周词语时退回填本周的字，
+       绝不用「句子开头两个字」之类的片段冒充词语。 */
+    var pool = U.shuffle(sentencesPool(info.chars), seed + '-p4').slice(0, 8);
     pool.forEach(function (sen, idx) {
-      var target = null;
       var candidates = info.words.filter(function (x) { return x.text.length >= 2 && sen.text.indexOf(x.text) >= 0; });
       candidates.sort(function (a, b) { return b.text.length - a.text.length; });
-      target = candidates[0];
-      var correct = target ? target.text : (sen.text.match(/[\u4e00-\u9fa5]{2}/) || [''])[0];
-      var parts = correct ? sen.text.split(correct) : [sen.text];
-      var distract = U.shuffle(allWordTexts.filter(function (t) { return t !== correct; }), seed + '-d4-' + idx).slice(0, 2);
-      var opts = U.shuffle(U.uniq([correct].concat(distract)), seed + '-o4-' + idx).slice(0, 3);
-      q({ phase: 4, type: 'fill', before: parts[0] || '', after: parts[1] || '', answer: correct, options: opts, words: opts, title: '选一个词填进句子' });
+      var target = candidates[0];
+      var correct = target ? target.text : '';
+      if (!correct) {
+        correct = Array.from(sen.text).filter(function (c) { return info.chars.indexOf(c) >= 0; })[0] || '';
+      }
+      if (!correct) return;
+      var isChar = target ? false : true;
+      var parts = sen.text.split(correct);
+      var src = isChar ? charPool : info.words;
+      var distract = pickDistractors(src, correct, plainPy(isChar ? D.charPinyin(correct) : (target.pinyin || BB.pinyin.line(correct))), 2, seed + '-d4-' + idx);
+      var opts = U.shuffle(U.uniq([correct].concat(distract)), seed + '-o4-' + idx);
+      if (opts.length < 2) return;
+      q({
+        phase: 4, type: 'fill', before: parts[0] || '', after: parts.slice(1).join(correct), answer: correct,
+        options: opts, words: opts, fillKind: isChar ? 'char' : 'word',
+        title: isChar ? '选一个字填进句子' : '选一个词填进句子'
+      });
     });
 
-    /* 题量按实际内容调整，目标约 30 题；过多时优先裁减阶段 2/3/4 的重复题 */
-    if (qs.length > REVIEW_TARGET + 6) {
-      var keep = [];
-      ['phase'].forEach(function () {});
-      var byPhase = { 1: [], 2: [], 3: [], 4: [] };
-      qs.forEach(function (x) { byPhase[x.phase].push(x); });
-      var order = [1, 4, 3, 2];
-      qs = [];
-      order.forEach(function (p) { byPhase[p].forEach(function (x) { if (qs.length < REVIEW_TARGET + 4) qs.push(x); }); });
-    }
+    /* 题量在每关生成时已限量：认字 ≤20 + 认词 ≤8 + 组词 6 + 填空 ≤8，最多 42 题。
+       默认每天 3 字（本周 15 字）时是 15 + 8 + 6 + 8 = 37 题。 */
 
     return { weekKey: info.key, label: info.label, chars: info.chars, words: info.words.map(function (x) { return x.text; }), questions: qs, target: REVIEW_TARGET };
   }
@@ -426,6 +464,44 @@
       S.save();
     }
     return rec;
+  }
+
+  /* 复习成绩单：只统计有标准答案的客观题；自评题与「标了不会」的字词单独列出。
+     老版本复习记录里没有 correct 字段，objTotal 为 0 时前端显示「无客观题成绩」，不会算成 0 分。 */
+  function reviewReport(rec) {
+    if (!rec) return null;
+    var qs = rec.questions || [], ans = rec.answers || {};
+    var byPhase = {};
+    var obj = 0, right = 0, wrong = 0, wrongList = [], unknown = [], seenW = {}, seenU = {};
+    qs.forEach(function (q) {
+      var a = ans[q.id];
+      if (!a || !a.done) return;
+      var isObj = !!(q.answer && q.options && q.options.length);
+      if (isObj) {
+        obj++;
+        var cell = byPhase[q.phase] || (byPhase[q.phase] = { obj: 0, right: 0 });
+        cell.obj++;
+        if (a.correct) { right++; cell.right++; }
+        else {
+          wrong++;
+          if (!seenW[q.answer]) {
+            seenW[q.answer] = 1;
+            wrongList.push({ text: q.answer, pinyin: q.pinyin || '', phase: q.phase });
+          }
+        }
+      }
+      (a.unknown || []).forEach(function (t) {
+        if (!seenU[t]) { seenU[t] = 1; unknown.push(t); }
+      });
+    });
+    var acc = obj ? Math.round(right / obj * 100) : null;
+    return {
+      weekKey: rec.weekKey, label: rec.label || '', completed: !!rec.completedAt,
+      total: qs.length, answered: Object.keys(ans).length,
+      objTotal: obj, right: right, wrong: wrong, acc: acc,
+      grade: acc == null ? '' : (acc === 100 ? '全对' : acc >= 85 ? '掌握良好' : acc >= 65 ? '基本掌握' : '需要再练'),
+      wrongList: wrongList, unknown: unknown, byPhase: byPhase
+    };
   }
 
   function completeWeekend(key) {
@@ -525,6 +601,7 @@
     buildReview: buildReview,
     ensureWeekend: ensureWeekend,
     completeWeekend: completeWeekend,
+    reviewReport: reviewReport,
     splitWholePart: splitWholePart,
     splitToN: splitToN
   };

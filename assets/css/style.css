@@ -309,6 +309,21 @@ svg[viewBox="0 0 120 120"]{width:100%;height:100%;display:block}
 .fill-sentence{font-size:26px;line-height:2.1;letter-spacing:2px;margin:14px 0 22px;font-family:"Kaiti SC","STKaiti","KaiTi",serif}
 .blank{display:inline-block;min-width:96px;border-bottom:3px solid var(--brand);color:var(--brand);margin:0 6px}
 
+/* 听音题：题干只有一个喇叭，避免把答案直接印在屏幕上 */
+.listen-box{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px;margin:16px 0 6px}
+.listen-box .q-py{margin:0}
+
+/* 复习成绩单 */
+.score-line{display:flex;align-items:center;gap:20px;text-align:left;margin:16px 0 10px;padding:16px 20px;border-radius:var(--r-l);background:var(--surface-2);border:1px solid var(--line)}
+.score-num{font-size:52px;font-weight:800;line-height:1;color:var(--brand);font-variant-numeric:tabular-nums;min-width:120px;text-align:center}
+.score-num small{font-size:20px;font-weight:700;margin-left:2px}
+.score-info{flex:1;min-width:0}
+.score-info strong{display:block;font-size:18px;margin-bottom:4px}
+@media (max-width:560px){
+  .score-line{flex-direction:column;gap:8px;text-align:center}
+  .score-num{min-width:0}
+}
+
 .result-badge{width:96px;height:96px;margin:0 auto 10px}
 
 /* ---------- 阅读器 ---------- */
